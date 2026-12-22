@@ -17,4 +17,7 @@
 | `digits270.png` | 報告字型的 0–9 字模 |
 | `sw.js` | 離線快取。**改任何檔案後要把 `V` 的版本號 +1** |
 
-紀錄只存在手機的瀏覽器裡，repo 內沒有個人資料。備份檔（`gym-log-*.json`）不要 commit。
+紀錄存在手機的瀏覽器裡，這個 repo 內沒有個人資料。備份檔（`gym-log-*.json`）不要 commit。
+
+## GitHub 自動備份
+在 app 設定頁連接另一個 **private** repo（例如 `gym-log-data`）。使用 fine-grained token，只授權該 repo 的 Contents: Read and write。

@@ -28,9 +28,9 @@ const tx = (store, mode, fn) => new Promise((ok, no) => {
   const t = idb.transaction(store, mode), q = fn(t.objectStore(store));
   t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error);
 });
-const save = (store, fn) => tx(store, 'readwrite', fn).catch(e => { console.error(e); toast('存檔失敗，手機空間可能不足'); throw e; });
+const save = (store, fn) => tx(store, 'readwrite', fn).then(r => { if (store !== 'kv') Sync.touch(); return r; }).catch(e => { console.error(e); toast('存檔失敗，手機空間可能不足'); throw e; });
 const DB = { workouts: {}, inbody: [], prefs: {}, custom: [], cfg: {} };
-const saveKV = k => save('kv', s => s.put(DB[k], k));
+const saveKV = k => save('kv', s => s.put(DB[k], k)).then(() => { if (k === 'prefs' || k === 'custom') Sync.touch(); });
 
 const S = { date: today(), open: null, draft: {}, month: today().slice(0, 7), day: today(), part: '全部', q: '' };
 const allEx = () => [...EXERCISES, ...DB.custom.filter(c => !c.gone)];
@@ -337,29 +337,129 @@ async function onPhoto(file) {
 
 /* ---------- 設定與備份 ---------- */
 const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+const snapshot = () => ({ app: 'gym-log', v: 1, at: new Date().toISOString(), workouts: Object.values(DB.workouts), inbody: DB.inbody, prefs: DB.prefs, custom: DB.custom });
 async function exportData() {
   const photos = {};
   for (const x of DB.inbody) if (x.photo) { const p = await tx('photos', 'readonly', s => s.get(x.id)); if (p) photos[x.id] = await b64(p); }
-  const blob = new Blob([JSON.stringify({ app: 'gym-log', v: 1, at: new Date().toISOString(), workouts: Object.values(DB.workouts), inbody: DB.inbody, prefs: DB.prefs, custom: DB.custom, photos })], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ ...snapshot(), photos })], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gym-log-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
   DB.cfg.backup = Date.now(); await saveKV('cfg'); toast('備份已下載');
 }
 async function importData(file) {
   let j; try { j = JSON.parse(await file.text()); if (j.app !== 'gym-log' || !Array.isArray(j.workouts) || !Array.isArray(j.inbody)) throw 0; } catch { return toast('這不是練功簿的備份檔'); }
   if (!await confirmBox('匯入備份', `備份裡有 ${j.workouts.length} 天訓練、${j.inbody.length} 筆 InBody。同一天的紀錄會以備份為準，其他保留。`, '匯入')) return;
+  await mergeData(j); document.querySelectorAll('dialog').forEach(d => d.close()); render(); toast('匯入完成');
+}
+async function mergeData(j) {
   for (const w of j.workouts) { DB.workouts[w.date] = w; await save('workouts', s => s.put(w)); }
   for (const x of j.inbody) { DB.inbody = DB.inbody.filter(y => y.id !== x.id).concat(x); await save('inbody', s => s.put(x)); }
   for (const [k, v] of Object.entries(j.photos || {})) if (/^data:image\//.test(v)) { const [h, b] = v.split(','); const blob = new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: h.slice(5, h.indexOf(';')) }); await save('photos', s => s.put(blob, k)); }
   DB.inbody.sort((a, b) => a.date.localeCompare(b.date)); Object.assign(DB.prefs, j.prefs);
   for (const c of j.custom || []) if (!DB.custom.some(x => x.id === c.id)) DB.custom.push(c);
-  await saveKV('prefs'); await saveKV('custom'); document.querySelectorAll('dialog').forEach(d => d.close()); render(); toast('匯入完成');
+  await saveKV('prefs'); await saveKV('custom');
+}
+/* ---------- GitHub 自動備份（private repo） ----------
+   data.json 放紀錄，photos/<id>.jpg 放報告照片。權杖只存在這支手機，不會進備份檔。
+   只有「雲端版本＝這支手機上次看到的版本」才會覆蓋，避免新手機的空資料蓋掉舊備份。 */
+const gitSha = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-1', await new Blob([`blob ${blob.size}\0`, blob]).arrayBuffer()))].map(x => x.toString(16).padStart(2, '0')).join('');
+const Sync = {
+  c: null, timer: 0, busy: false, // c = { repo, token, sha, dirty, at, err, photos: [] }
+  keep() { return tx('kv', 'readwrite', s => this.c ? s.put(this.c, 'gh') : s.delete('gh')).catch(console.error); },
+  async api(path, opt = {}) {
+    const r = await fetch(`https://api.github.com/repos/${this.c.repo}${path}`, { cache: 'no-store', ...opt, headers: { Authorization: `Bearer ${this.c.token}`, Accept: 'application/vnd.github+json', ...opt.headers } });
+    if (!r.ok) throw Object.assign(new Error('GitHub ' + r.status), { status: r.status });
+    return r;
+  },
+  say(e) {
+    return !e.status ? '連不上網路，有網路時會自動再試' : e.status === 401 ? '權杖失效或過期，請重新產生一組' : e.status === 403 ? '權杖沒有寫入權限，或 GitHub 暫時限制請求' : e.status === 404 ? '找不到這個 repo，或權杖沒有開放它' : e.status === 409 || e.status === 422 ? '雲端有另一份較新的備份，請先按「從 GitHub 還原」' : `GitHub 回應錯誤（${e.status}）`;
+  },
+  remoteSha() { return this.api('/contents/data.json').then(r => r.json()).then(j => j.sha, e => { if (e.status === 404) return null; throw e; }); },
+  async put(path, blob, sha) {
+    const content = (await b64(blob)).split(',')[1];
+    return (await (await this.api('/contents/' + path, { method: 'PUT', body: JSON.stringify({ message: `backup ${today()}`, content, ...(sha ? { sha } : {}) }) })).json()).content.sha;
+  },
+  touch() { if (!this.c) return; this.c.dirty = (this.c.dirty || 0) + 1; this.keep(); this.later(15e3); },
+  later(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), ms); },
+  async push() {
+    if (!this.c || this.busy || !this.c.dirty) return;
+    if (!dates().length && !DB.inbody.length) return; // 沒資料就不備份
+    const c = this.c, mark = c.dirty; this.busy = true;
+    try {
+      const cur = await this.remoteSha();
+      if (cur && cur === c.pending) c.sha = cur; // 上次其實有傳成功，只是沒收到回應
+      if (cur !== (c.sha || null)) throw Object.assign(new Error('conflict'), { status: 409 });
+      for (const x of DB.inbody) if (x.photo && !c.photos.includes(x.id)) {
+        const p = await tx('photos', 'readonly', s => s.get(x.id));
+        if (p) await this.put(`photos/${x.id}.jpg`, p).catch(e => { if (e.status !== 422) throw e; }); // 422 = 已經傳過
+        c.photos.push(x.id);
+      }
+      const body = new Blob([JSON.stringify(snapshot(), null, 1)]);
+      c.pending = await gitSha(body); await this.keep();
+      c.sha = await this.put('data.json', body, c.sha);
+      c.at = Date.now(); c.err = ''; if (c.dirty === mark) c.dirty = 0; else this.later(15e3);
+      DB.cfg.backup = c.at; await saveKV('cfg');
+    } catch (e) { console.warn(e); c.err = this.say(e); }
+    this.busy = false; if (this.c === c) await this.keep(); this.show();
+  },
+  async restore() {
+    const c = this.c, sha = await this.remoteSha(); if (!sha) throw new Error('empty');
+    const raw = { headers: { Accept: 'application/vnd.github.raw+json' } }, j = await (await this.api('/contents/data.json', raw)).json();
+    if (j.app !== 'gym-log' || !Array.isArray(j.workouts) || !Array.isArray(j.inbody)) throw new Error('format');
+    for (const x of j.inbody) if (x.photo && /^[\w-]+$/.test(x.id)) {
+      const p = await this.api(`/contents/photos/${x.id}.jpg`, raw).then(r => r.blob()).catch(e => { if (e.status === 404) return null; throw e; });
+      if (p) { const b = new Blob([p], { type: 'image/jpeg' }); await save('photos', s => s.put(b, x.id)); if (!c.photos.includes(x.id)) c.photos.push(x.id); }
+    }
+    await mergeData(j); c.sha = sha; c.err = ''; await this.keep(); this.later(2e3); return j;
+  },
+  status() { const c = this.c; return c.err ? c.err : this.busy ? '備份中…' : c.dirty ? '有新紀錄，等待備份' : c.at ? `已備份，${ymd(new Date(c.at)).replace(/-/g, '/')} ${pad(new Date(c.at).getHours())}:${pad(new Date(c.at).getMinutes())}` : '已連線'; },
+  show() { const e = $('#gh-st'); if (e && this.c) { e.textContent = this.status(); e.className = 'note' + (this.c.err ? ' bad' : ''); } },
+};
+addEventListener('online', () => Sync.later(1e3));
+document.addEventListener('visibilitychange', () => { if (document.hidden) Sync.push(); });
+function ghForm() {
+  const def = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/gym-log-data' : '';
+  const d = sheet('連接 GitHub 備份', `<p class="mute">需要一個 private repo，和一組只能存取它的權杖（fine-grained token，Contents 設為 Read and write）。權杖只存在這支手機。</p>
+    <label class="mute" style="display:block;margin-top:14px">Repo<input class="field" id="gr" value="${esc(def)}" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="帳號/repo 名稱"></label>
+    <label class="mute" style="display:block;margin-top:12px">權杖<input class="field" id="gt" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+    <p class="note bad" id="ge" style="margin-top:14px" hidden></p><button class="btn wide" id="ok" style="margin-top:14px">連接</button>`);
+  const err = t => { $('#ge', d).hidden = !t; $('#ge', d).textContent = t; };
+  $('#ok', d).onclick = async () => {
+    const repo = $('#gr', d).value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token = $('#gt', d).value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) return err('請填 repo 和權杖');
+    err(''); $('#ok', d).disabled = true; $('#ok', d).textContent = '檢查中…';
+    Sync.c = { repo, token, sha: null, dirty: 1, at: 0, err: '', photos: [] };
+    try {
+      if (!(await (await Sync.api('')).json()).private) throw new Error('public');
+      const has = await Sync.remoteSha();
+      await Sync.keep(); document.querySelectorAll('dialog').forEach(x => x.close());
+      if (has) {
+        if (await confirmBox('雲端已經有備份', '要先把雲端的紀錄合併到這支手機嗎？同一天的紀錄會以雲端為準。', '還原並合併')) await ghRestore();
+        else { Sync.c.err = Sync.say({ status: 409 }); await Sync.keep(); }
+      } else { toast('已連接，開始備份'); await Sync.push(); }
+      settings();
+    } catch (e) { Sync.c = null; Sync.keep(); if (d.isConnected) { err(e.message === 'public' ? '這個 repo 是公開的，身體數據不適合放。請改成 private 再連接。' : Sync.say(e)); $('#ok', d).disabled = false; $('#ok', d).textContent = '連接'; } }
+  };
+}
+async function ghRestore() {
+  try { const j = await Sync.restore(); render(); toast(`已還原 ${j.workouts.length} 天訓練、${j.inbody.length} 筆 InBody`); }
+  catch (e) { toast(e.message === 'empty' ? '雲端還沒有備份' : e.message === 'format' ? '雲端的備份檔格式不對' : Sync.say(e)); }
 }
 async function settings() {
   const kept = await navigator.storage?.persisted?.().catch(() => false);
-  const d = sheet('設定與備份', `<p>紀錄只存在這支手機。換手機、清除瀏覽器資料或解除安裝都會消失，記得定期備份。</p>
+  const d = sheet('設定與備份', `<p>紀錄存在這支手機。換手機、清除瀏覽器資料或解除安裝都會消失，記得備份。</p>
     <p class="mute" style="margin:8px 0 16px">${DB.cfg.backup ? `上次備份 ${ymd(new Date(DB.cfg.backup)).replace(/-/g, '/')}` : '還沒備份過'}。${kept ? '系統已允許長期保存。' : '系統尚未允許長期保存，安裝到主畫面後通常就會允許。'}</p>
-    <button class="btn wide" id="ex">下載備份檔</button><label class="btn ghost wide" style="display:grid;place-items:center;margin-top:8px">匯入備份檔<input type="file" accept=".json,application/json" id="im" hidden></label>
+    <h3>GitHub 自動備份</h3>${Sync.c ? `<p class="mute">${esc(Sync.c.repo)}</p><p class="note" id="gh-st" style="margin:8px 0"></p>
+      <button class="btn wide" id="gp">立即備份</button><div class="row" style="margin-top:8px"><button class="btn ghost grow" id="gg">從 GitHub 還原</button><button class="btn ghost grow" id="gx">中斷連接</button></div>`
+      : `<p class="mute" style="margin:4px 0 10px">連接後，記錄完會自動存到你的 private repo。</p><button class="btn wide" id="gc">連接 GitHub</button>`}
+    <h3 style="margin:22px 0 8px">手動備份</h3><button class="btn ghost wide" id="ex">下載備份檔</button><label class="btn ghost wide" style="display:grid;place-items:center;margin-top:8px">匯入備份檔<input type="file" accept=".json,application/json" id="im" hidden></label>
     ${installEvt ? '<button class="btn ghost wide" id="ins" style="margin-top:8px">安裝到主畫面</button>' : ''}`);
+  Sync.show();
+  if ($('#gc', d)) $('#gc', d).onclick = ghForm;
+  if ($('#gp', d)) {
+    $('#gp', d).onclick = async () => { Sync.c.dirty ||= 1; $('#gh-st').textContent = '備份中…'; await Sync.push(); Sync.show(); };
+    $('#gg', d).onclick = async () => { if (await confirmBox('從 GitHub 還原', '會把雲端的紀錄合併到這支手機，同一天的紀錄以雲端為準。', '還原')) { d.close(); await ghRestore(); } };
+    $('#gx', d).onclick = async () => { if (await confirmBox('中斷連接', '會刪掉這支手機上的權杖並停止自動備份。雲端的備份不會被刪除。', '中斷')) { clearTimeout(Sync.timer); Sync.c = null; await Sync.keep(); d.close(); settings(); } };
+  }
   $('#ex', d).onclick = exportData; $('#im', d).onchange = e => e.target.files[0] && importData(e.target.files[0]);
   if ($('#ins', d)) $('#ins', d).onclick = () => { installEvt.prompt(); installEvt = null; d.close(); };
 }
@@ -408,8 +508,10 @@ document.addEventListener('change', e => { if ('photo' in (e.target.dataset || {
     DB.inbody = (await tx('inbody', 'readonly', s => s.getAll())).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     for (const k of ['prefs', 'custom', 'cfg']) DB[k] = await tx('kv', 'readonly', s => s.get(k)) || DB[k];
   } catch (e) { console.error(e); $('#view').innerHTML = '<div class="card empty"><h2>打不開手機的儲存空間</h2><p class="mute">請不要用無痕模式，然後重新整理。</p></div>'; return; }
+  Sync.c = await tx('kv', 'readonly', s => s.get('gh')).catch(() => null) || null;
   S.open = wo(S.date)?.items.at(-1)?.ex || null;
   render();
   navigator.storage?.persist?.();
+  Sync.later(3e3);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
 })();
