@@ -194,7 +194,7 @@ function viewLog() {
   ${isT ? '' : `<button class="btn ghost wide" data-today style="margin-bottom:12px;background:var(--card)">回到今天</button>`}
   ${stale && isT ? `<div class="note row between" style="background:var(--card)"><span>${bk ? '超過 30 天沒備份了' : '還沒備份過紀錄'}</span><button class="text" data-settings>去備份</button></div>` : ''}
   ${blocks(items).map(blockCard).join('')}
-  ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>新增組合</button>${n ? `<button class="btn ghost wide" style="margin-top:8px;background:transparent" data-move="${S.date}">日期記錯了？移到別天</button>` : ''}`
+  ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>新增組合</button>${n ? `<button class="btn ghost wide" style="margin-top:8px;background:var(--card)" data-copy="${S.date}">複製${isT ? '今天' : '這天'}的文字</button><button class="btn ghost wide" style="margin-top:8px;background:transparent" data-move="${S.date}">日期記錯了？移到別天</button>` : ''}`
     : `<div class="card empty"><h2>要練哪一台？</h2><p class="mute">每次新增都是一個組合，同一個動作換握法再做，就另開一個組合。</p><button class="btn wide" data-pick>選第一個動作</button></div>`}`;
 }
 function goDay(d) { if (!d || d > today()) return; S.date = S.day = d; S.month = d.slice(0, 7); S.open = null; S.drop = false; S.draft = {}; render(); }
@@ -220,6 +220,35 @@ function moveSheet(from) {
     d.close(); await saveWo(t); await saveWo(from); goDay(t); // 先寫入新日期再清舊的，中途中斷也不會遺失
     toast(`已移到 ${md(t)}`, async () => { for (const [x, w] of old) { if (w) DB.workouts[x] = w; else DB.workouts[x] = { date: x, items: [] }; await saveWo(x); } goDay(from); });
   };
+}
+// 一天的訓練轉成文字，例如「後腿勾 3組 腿推 3組」
+const COPY_FMT = [['line', '排成一行，只有組數'], ['rows', '一個動作一行，只有組數'], ['full', '一個動作一行，含重量次數']];
+const briefOf = id => pref(id).brief || BRIEF[id] || ex(id).name;
+function dayText(day, fmt = DB.cfg.copy || 'line') {
+  const out = [];
+  blocks(wo(day)?.items || []).forEach((b, bi) => {
+    const list = b.filter(i => i.sets.length).map(i => ({ i, id: i.ex }));
+    for (const { i, id } of list) {
+      const e = ex(id), parts = groups(i.sets).reduce((m, g) => { const v = vOf(g[0]); m.set(v, [...(m.get(v) || []), ...g]); return m; }, new Map());
+      for (const [v, sets] of parts) {
+        const name = v.replace(/・|（.*?）/g, '') + briefOf(id), n = nSets(sets), min = e.type === 'cardio' ? sets.reduce((s, x) => s + x.r, 0) : 0, det = groups(sets).map(g => g.map(s => fmtSet(s, e)).join(' → ')).join('、');
+        const same = fmt !== 'full' && out.find(o => o.name === name);
+        if (!same) out.push({ name, n, min, det, bi, id });
+        else if (same.bi === bi && same.id !== id) same.n = Math.max(same.n, n); // 同一組合裡取一樣的簡稱，視為一起做
+        else { same.n += n; same.min += min; }
+      }
+    }
+  });
+  if (fmt !== 'full') { // 內收、外展組數一樣就合寫
+    const x = out.find(o => o.name === '外展'), y = out.find(o => o.name === '內收');
+    if (x && y && x.n === y.n) { const f = out.indexOf(x) < out.indexOf(y) ? x : y; f.name = '內外展'; out.splice(out.indexOf(f === x ? y : x), 1); }
+  }
+  return out.map(o => `${o.name} ${fmt === 'full' ? o.det : o.min ? `${n1(o.min)}分` : `${o.n}組`}`).join(fmt === 'line' ? ' ' : '\n');
+}
+async function copyDay(day) {
+  const t = dayText(day);
+  try { await navigator.clipboard.writeText(t); toast(t.length > 16 ? `已複製：${t.replace(/\n/g, ' ').slice(0, 15)}…` : `已複製：${t.replace(/\n/g, ' ')}`); }
+  catch { const d = sheet('長按選取來複製', `<textarea class="field" readonly style="min-height:140px">${esc(t)}</textarea>`); $('textarea', d).select(); }
 }
 function tickRest() {
   const r = $('#rest'); if (!r) return;
@@ -331,10 +360,12 @@ function info(id) {
     ${tab()[0] === 'gym' && !e.gone ? '<button class="btn wide" id="go" style="margin-top:14px">加到今天的訓練</button>' : ''}<section>${list('準備姿勢', e.prep)}${list('怎麼做', e.move)}${list('避免', e.avoid)}</section>
     <section><h3>進步</h3>${rec ? `<p style="margin-top:6px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">${metricName(e)}${rec.v ? `（${esc(rec.v)}）` : ''}，${rec.date.replace(/-/g, '/')}</span></p>` : ''}${chart(pts, metricUnit(e))}
       ${h.slice(-6).reverse().map(x => `<div class="listrow"><span>${md(x.date)}</span><span class="num" style="text-align:right">${esc(fmtSets(x.sets, e))}</span></div>`).join('')}</section>
+    <section><h3><label for="bn">複製文字時的名稱</label></h3><input class="field" id="bn" style="margin-top:6px" autocomplete="off" placeholder="${esc(BRIEF[id] || e.name)}" value="${esc(p.brief || '')}"></section>
     ${e.type === 'cardio' ? '' : `<section class="grid2"><label>重量單位<select class="field" id="un"><option ${p.unit === 'kg' ? 'selected' : ''}>kg</option><option ${p.unit === 'lb' ? 'selected' : ''}>lb</option></select></label>
       <label>＋／− 每次增減<select class="field" id="st">${[.5, 1, 1.25, 2, 2.5, 4.5, 5, 7, 10, 15].map(x => `<option ${x === stepOf(id) ? 'selected' : ''}>${x}</option>`).join('')}</select></label></section>`}
     ${id[0] === 'c' && DB.custom.some(c => c.id === id) ? '<button class="btn bad wide" id="rm" style="margin-top:14px">從清單移除這個動作</button>' : ''}`, render);
   if ($('#go', d)) $('#go', d).onclick = () => { d.close(); S.date = today(); addItem(id); };
+  $('#bn', d).oninput = ev => setPref(id, { brief: ev.target.value.trim() });
   $('#nt', d).oninput = ev => setPref(id, { note: ev.target.value });
   if ($('#un', d)) {
     $('#un', d).onchange = ev => { setPref(id, { unit: ev.target.value, step: null }); S.draft = {}; d.close(); info(id); };
@@ -354,7 +385,7 @@ function viewCal() {
     <div class="row"><button class="icon" data-mon="-1" aria-label="上個月">${ICON.prev}</button><button class="icon" data-mon="1" aria-label="下個月">${ICON.next}</button></div></div>
   <div class="card"><div class="cal">${[...WEEK].map(w => `<span>${w}</span>`).join('')}${'<div></div>'.repeat(first)}
     ${ds.map(d => { const p = partsOf(d), b = DB.inbody.some(x => x.date === d); return `<button class="day ${p.length ? 'has' : ''} ${d === today() ? 'today' : ''}" data-day="${d}" aria-pressed="${d === S.day}" aria-label="${longDate(d)} ${p.join('、')}${b ? ' InBody' : ''}">${+d.slice(8)}<em>${p.slice(0, 4).map(x => SHORT[x] || x).join('')}</em>${b ? '<em>InBody</em>' : ''}</button>`; }).join('')}</div></div>
-  <div class="card"><div class="row between"><h2>${longDate(S.day)}</h2>${S.day <= today() ? `<span class="row" style="gap:20px">${items.length ? `<button class="text" data-move="${S.day}">改日期</button>` : ''}<button class="text" data-goto="${S.day}">${items.length ? '編輯' : '補記這天'}</button></span>` : ''}</div>
+  <div class="card"><div class="row between"><h2>${longDate(S.day)}</h2>${S.day <= today() ? `<span class="row" style="gap:20px">${items.length ? `<button class="text" data-copy="${S.day}">複製</button><button class="text" data-move="${S.day}">改日期</button>` : ''}<button class="text" data-goto="${S.day}">${items.length ? '編輯' : '補記這天'}</button></span>` : ''}</div>
     ${items.map(i => `<button class="listrow" data-info="${esc(i.ex)}"><span>${esc(ex(i.ex).name)}</span><span class="num mute" style="text-align:right">${esc(fmtSets(i.sets, ex(i.ex)))}</span></button>`).join('')}
     ${ib.map(x => `<div class="listrow"><span>InBody</span><span class="num mute">${n1(x.weight)} kg，體脂 ${x.pbf ? n1(x.pbf) + '%' : '未填'}</span></div>`).join('')}
     ${items.length || ib.length ? '' : '<p class="mute">沒有紀錄</p>'}</div>`;
@@ -554,11 +585,13 @@ async function settings() {
   const kept = await navigator.storage?.persisted?.().catch(() => false);
   const d = sheet('設定與備份', `<p>紀錄存在這支手機。換手機、清除瀏覽器資料或解除安裝都會消失，記得備份。</p>
     <p class="mute" style="margin:8px 0 16px">${DB.cfg.backup ? `上次備份 ${ymd(new Date(DB.cfg.backup)).replace(/-/g, '/')}` : '還沒備份過'}。${kept ? '系統已允許長期保存。' : '系統尚未允許長期保存，安裝到主畫面後通常就會允許。'}</p>
+    <h3><label for="cf">複製文字的格式</label></h3><select class="field" id="cf" style="margin:6px 0 22px">${COPY_FMT.map(([k, n]) => `<option value="${k}" ${k === (DB.cfg.copy || 'line') ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <h3>GitHub 自動備份</h3>${Sync.c ? `<p class="mute">${esc(Sync.c.repo + (Sync.c.dir ? '/' + Sync.c.dir : ''))}</p><p class="note" id="gh-st" style="margin:8px 0"></p>
       <button class="btn wide" id="gp">立即備份</button><div class="row" style="margin-top:8px"><button class="btn ghost grow" id="gg">從 GitHub 還原</button><button class="btn ghost grow" id="gx">中斷連接</button></div>`
       : `<p class="mute" style="margin:4px 0 10px">連接後，記錄完會自動存到你的 private repo。</p><button class="btn wide" id="gc">連接 GitHub</button>`}
     <h3 style="margin:22px 0 8px">手動備份</h3><button class="btn ghost wide" id="ex">下載備份檔</button><label class="btn ghost wide" style="display:grid;place-items:center;margin-top:8px">匯入備份檔<input type="file" accept=".json,application/json" id="im" hidden></label>
     ${installEvt ? '<button class="btn ghost wide" id="ins" style="margin-top:8px">安裝到主畫面</button>' : ''}`);
+  $('#cf', d).onchange = e => { DB.cfg.copy = e.target.value; saveKV('cfg'); };
   Sync.show();
   if ($('#gc', d)) $('#gc', d).onclick = ghForm;
   if ($('#gp', d)) {
@@ -603,6 +636,7 @@ document.addEventListener('click', e => {
   else if ('step' in d) { if (!held) stepBy(d); }
   else if ('shift' in d) { const x = toDate(S.date); x.setDate(x.getDate() + +d.shift); goDay(ymd(x)); }
   else if ('move' in d) moveSheet(d.move);
+  else if ('copy' in d) copyDay(d.copy);
   else if ('settings' in d) settings();
   else if ('today' in d) { S.date = today(); S.open = null; S.drop = false; render(); }
   else if ('day' in d) { S.day = d.day; render(); }

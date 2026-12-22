@@ -146,3 +146,4 @@ textarea.field { min-height: 84px; resize: vertical; display: block; }
 #toast button { font-weight: 700; text-decoration: underline; min-height: 32px; }
 [hidden] { display: none !important; }
 td .text { min-width: 44px; }
+.listrow > span:first-child { flex: none; max-width: 48%; }
