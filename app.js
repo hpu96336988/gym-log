@@ -1,0 +1,415 @@
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const md = s => { const [, m, d] = s.split('-'); return `${+m}/${+d}`; };
+const WEEK = '日一二三四五六';
+const longDate = s => `${+s.slice(5, 7)}月${+s.slice(8)}日 週${WEEK[toDate(s).getDay()]}`;
+const n1 = x => String(Math.round(x * 100) / 100);
+const svg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ICON = {
+  log: svg('<path d="M3 9v6M6.5 6v12M17.5 6v12M21 9v6M6.5 12h11"/>'), cal: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  prog: svg('<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>'), body: svg('<circle cx="12" cy="5" r="2.5"/><path d="M5 10h14M12 10v5M9 21l3-6 3 6"/>'),
+  gym: svg('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 9h14M5 15h14M12 6v.01M12 12v.01M12 18v.01"/>'), gear: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
+  x: svg('<path d="M6 6l12 12M18 6L6 18"/>'), prev: svg('<path d="M15 5l-7 7 7 7"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'),
+};
+
+/* ---------- 資料 ---------- */
+let idb;
+const openDB = () => new Promise((ok, no) => {
+  const r = indexedDB.open('gym-log', 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore('workouts', { keyPath: 'date' }); r.result.createObjectStore('inbody', { keyPath: 'id' }); r.result.createObjectStore('photos'); r.result.createObjectStore('kv'); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const tx = (store, mode, fn) => new Promise((ok, no) => {
+  const t = idb.transaction(store, mode), q = fn(t.objectStore(store));
+  t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error);
+});
+const save = (store, fn) => tx(store, 'readwrite', fn).catch(e => { console.error(e); toast('存檔失敗，手機空間可能不足'); throw e; });
+const DB = { workouts: {}, inbody: [], prefs: {}, custom: [], cfg: {} };
+const saveKV = k => save('kv', s => s.put(DB[k], k));
+
+const S = { date: today(), open: null, draft: {}, month: today().slice(0, 7), day: today(), part: '全部', q: '' };
+const allEx = () => [...EXERCISES, ...DB.custom.filter(c => !c.gone)];
+const ex = id => EXERCISES.find(e => e.id === id) || DB.custom.find(e => e.id === id) || { id, name: '（已移除的動作）', eq: [], part: '全身', type: 'w' };
+const pref = id => ({ unit: 'kg', step: null, note: '', ...DB.prefs[id] });
+const stepOf = id => pref(id).step || (pref(id).unit === 'lb' ? 5 : 2.5);
+const setPref = (id, o) => { DB.prefs[id] = { ...pref(id), ...o }; return saveKV('prefs'); };
+const conv = (w, from, to) => from === to ? w : to === 'kg' ? w / 2.20462 : w * 2.20462;
+const wo = d => DB.workouts[d];
+const saveWo = d => {
+  const w = wo(d);
+  if (w && !w.items.length) { delete DB.workouts[d]; return save('workouts', s => s.delete(d)); }
+  return w && save('workouts', s => s.put(w));
+};
+const dates = () => Object.keys(DB.workouts).sort();
+const hist = id => dates().map(d => ({ date: d, sets: (wo(d).items.find(i => i.ex === id) || {}).sets || [] })).filter(h => h.sets.length);
+const lastBefore = (id, d) => hist(id).filter(h => h.date < d).pop();
+
+const fmtSet = (s, e) => e.type === 'cardio' ? `${n1(s.r)} 分${s.w ? ` · ${n1(s.w)} km` : ''}`
+  : e.type === 'bw' ? `${s.w ? `+${n1(s.w)} ${s.u} × ` : ''}${s.r} 下` : `${n1(s.w)} ${s.u} × ${s.r}`;
+// 每種動作的「進步」定義：負重看最重、輔助看最輕、徒手看次數、有氧看分鐘
+const metric = (e, s, u) => e.type === 'w' || e.type === 'assist' ? conv(s.w, s.u, u) : s.r;
+const lower = e => e.type === 'assist';
+const metricName = e => ({ w: '最重', assist: '最少輔助', bw: '單組最多', cardio: '單次最久' })[e.type];
+const metricUnit = e => e.type === 'cardio' ? '分' : e.type === 'bw' ? '下' : pref(e.id).unit;
+const bestOf = (e, sets, u) => sets.length ? sets.reduce((a, b) => { const x = metric(e, a, u), y = metric(e, b, u); return (lower(e) ? y < x - 1e-6 : y > x + 1e-6) || (Math.abs(x - y) < 1e-6 && b.r > a.r) ? b : a; }) : null;
+function record(id) {
+  const e = ex(id), u = pref(id).unit, h = hist(id);
+  if (!h.length) return null;
+  const all = h.flatMap(x => x.sets.map(s => ({ ...s, date: x.date })));
+  return bestOf(e, all, u);
+}
+
+/* ---------- 共用元件 ---------- */
+let toastT;
+function toast(msg, undo) {
+  clearTimeout(toastT);
+  $('#toast').innerHTML = `<div><span>${esc(msg)}</span>${undo ? '<button>復原</button>' : ''}</div>`;
+  if (undo) $('#toast button').onclick = () => { $('#toast').innerHTML = ''; undo(); };
+  toastT = setTimeout(() => $('#toast').innerHTML = '', undo ? 6000 : 2600);
+}
+function sheet(title, html, onclose) {
+  const d = document.createElement('dialog');
+  d.innerHTML = `<div class="sheet-head"><h2>${esc(title)}</h2><button class="icon" data-x aria-label="關閉">${ICON.x}</button></div><div class="sheet">${html}</div>`;
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) d.close(); });
+  d.addEventListener('close', () => { d.remove(); onclose && onclose(); });
+  document.body.append(d); d.showModal();
+  return d;
+}
+const confirmBox = (title, text, yes, bad) => new Promise(ok => {
+  let r = false;
+  const d = sheet(title, `<p>${esc(text)}</p><div class="row" style="margin-top:18px"><button class="btn ghost grow" data-x>取消</button><button class="btn grow" id="yes">${esc(yes)}</button></div>`, () => ok(r));
+  $('#yes', d).onclick = () => { r = true; d.close(); };
+});
+
+// 單一數列折線圖；pts=[{date,v}]，點或滑動可看每筆數值
+function chart(pts, unit) {
+  if (pts.length < 2) return `<p class="mute" style="margin-top:6px">${pts.length ? '再記錄一次就會畫出曲線' : '還沒有紀錄'}</p>`;
+  const W = 340, H = 150, L = 36, R = 14, T = 16, B = 22;
+  let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
+  const span = Math.max(hi - lo, Math.abs(hi) * 0.04, 1); const mid = (hi + lo) / 2;
+  lo = mid - span * 0.62; hi = mid + span * 0.62;
+  const raw = (hi - lo) / 3, mag = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw);
+  const t0 = +toDate(pts[0].date), t1 = +toDate(pts.at(-1).date);
+  const X = p => L + (W - L - R) * (+toDate(p.date) - t0) / (t1 - t0 || 1), Y = v => T + (H - T - B) * (hi - v) / (hi - lo);
+  let g = '';
+  for (let v = Math.ceil(lo / st) * st; v <= hi; v += st) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 7}" y="${Y(v) + 4}" text-anchor="end">${n1(v)}</text>`;
+  const P = pts.map(p => [X(p), Y(p.v)]), z = P.at(-1);
+  const data = esc(JSON.stringify(pts.map((p, i) => [Math.round(P[i][0] * 10) / 10, Math.round(P[i][1] * 10) / 10, `${md(p.date)}　${n1(p.v)} ${unit}`])));
+  return `<div class="chart" data-pts="${data}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="從 ${pts[0].date} 的 ${n1(pts[0].v)} 到 ${pts.at(-1).date} 的 ${n1(pts.at(-1).v)} ${unit}">${g}
+  <polyline points="${P.map(p => p.join()).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  ${pts.length <= 14 ? P.slice(0, -1).map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="var(--ink)" stroke="var(--card)" stroke-width="2"/>`).join('') : ''}
+  <circle cx="${z[0]}" cy="${z[1]}" r="5.5" fill="var(--pin)" stroke="#14181b" stroke-width="2"/><g class="cur"></g>
+  <text x="${L}" y="${H - 4}">${md(pts[0].date)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${md(pts.at(-1).date)}</text></svg></div>`;
+}
+for (const t of ['pointerdown', 'pointermove']) document.addEventListener(t, e => {
+  const c = e.target.closest && e.target.closest('.chart'); if (!c) return;
+  const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 340, pts = JSON.parse(c.dataset.pts);
+  const p = pts.reduce((a, b) => Math.abs(b[0] - x) < Math.abs(a[0] - x) ? b : a);
+  $('.cur', c).innerHTML = `<line x1="${p[0]}" x2="${p[0]}" y1="16" y2="128" stroke="var(--mute)"/><circle cx="${p[0]}" cy="${p[1]}" r="5" fill="var(--ink)" stroke="var(--card)" stroke-width="2"/>`;
+  let tip = $('.tip', c); if (!tip) { tip = document.createElement('div'); tip.className = 'tip'; c.append(tip); }
+  tip.textContent = p[2]; tip.style.left = Math.min(82, Math.max(18, p[0] / 3.4)) + '%';
+});
+
+/* ---------- 訓練 ---------- */
+function draftFor(id) {
+  const k = S.date + id; if (S.draft[k]) return S.draft[k];
+  const e = ex(id), u = pref(id).unit, it = wo(S.date)?.items.find(i => i.ex === id), done = it?.sets || [];
+  const src = lastBefore(id, S.date)?.sets[done.length] || done.at(-1) || lastBefore(id, S.date)?.sets.at(-1);
+  // 今天已經改過重量就沿用今天的
+  const base = done.length && src && done.at(-1).w !== lastBefore(id, S.date)?.sets[done.length - 1]?.w ? done.at(-1) : src;
+  const def = { w: [20, 0], assist: [40, 0], bw: [0, 0], cardio: [0, 0] }[e.type][0];
+  return S.draft[k] = base ? { w: base.u === u || e.type === 'cardio' ? base.w : Math.round(conv(base.w, base.u, u) * 2) / 2, r: base.r } : { w: def, r: e.type === 'cardio' ? 20 : 10 };
+}
+function exCard(it) {
+  const e = ex(it.ex), p = pref(it.ex), last = lastBefore(it.ex, S.date), open = S.open === it.ex, rec = record(it.ex);
+  const cardio = e.type === 'cardio';
+  if (!open) return `<div class="card"><button class="ex-head" data-open="${esc(it.ex)}"><span class="grow"><h2>${esc(e.name)}</h2><span class="mute num">${it.sets.length ? it.sets.map(s => esc(fmtSet(s, e))).join('、') : '還沒開始'}</span></span><span class="mute" style="white-space:nowrap">${it.sets.length} 組</span></button></div>`;
+  const d = draftFor(it.ex), n = it.sets.length;
+  const isPR = s => rec && rec.date === S.date && rec.t === s.t && hist(it.ex).length > 1;
+  const step = (k, label, dec) => `<div><label for="in-${k}">${label}</label><div class="step"><button data-step="${k}" data-dir="-1" aria-label="${label}減少">−</button><input id="in-${k}" data-in="${k}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${n1(d[k])}"><button data-step="${k}" data-dir="1" aria-label="${label}增加">+</button></div></div>`;
+  const wl = { w: `重量（${p.unit}）`, assist: `輔助重量（${p.unit}）`, bw: `額外加重（${p.unit}）`, cardio: '距離（km，可不填）' }[e.type];
+  return `<div class="card" data-ex="${esc(it.ex)}">
+    <div class="row between"><button class="ex-head grow" data-open=""><h2>${esc(e.name)}</h2></button><button class="text" data-info="${esc(it.ex)}">要領與筆記</button></div>
+    ${p.note ? `<p class="mynote">${esc(p.note)}</p>` : ''}
+    <div class="stack">
+      ${it.sets.map((s, i) => `<button class="plate done" data-edit="${i}" aria-label="修改第 ${i + 1} 組"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新紀錄</span>' : ''}<small>第 ${i + 1} 組</small></button>`).join('')}
+      <div class="entry"><div class="steps">${cardio ? step('r', '時間（分）', 1) + step('w', wl, 1) : step('w', wl, 1) + step('r', '次數')}</div>
+      <button class="btn wide" data-add>記第 ${n + 1} ${cardio ? '段' : '組'}</button></div>
+      ${last ? last.sets.slice(n + 1).map((s, i) => `<div class="plate next"><i></i><b>${esc(fmtSet(s, e))}</b><small>上次第 ${n + 2 + i} 組</small></div>`).join('') : ''}
+    </div>
+    <div class="row between" style="margin-top:10px"><span class="mute">${n ? `<span id="rest" data-t="${it.sets.at(-1).t || 0}"></span>` : last ? `上次 ${md(last.date)}：${last.sets.length} 組` : '第一次做，先抓輕一點'}</span>${n ? '' : '<button class="text" data-drop>移除</button>'}</div></div>`;
+}
+function viewLog() {
+  const w = wo(S.date), items = w?.items || [], isT = S.date === today();
+  const parts = [...new Set(items.filter(i => i.sets.length).map(i => ex(i.ex).part))], n = items.reduce((a, i) => a + i.sets.length, 0);
+  const bk = DB.cfg.backup, stale = dates().length >= 5 && (!bk || (Date.now() - bk) > 30 * 864e5);
+  return `<div class="head"><div><h1>${longDate(S.date)}</h1><p class="mute">${n ? `${parts.join('、')}，共 ${n} 組` : isT ? '今天還沒開始' : '這天沒有紀錄'}</p></div>
+    <button class="icon" data-settings aria-label="設定與備份">${ICON.gear}</button></div>
+  ${isT ? '' : `<button class="btn ghost wide" data-today style="margin-bottom:12px;background:var(--card)">正在編輯過去的日期，回到今天</button>`}
+  ${stale && isT ? `<div class="note row between" style="background:var(--card)"><span>${bk ? '超過 30 天沒備份了' : '還沒備份過紀錄'}</span><button class="text" data-settings>去備份</button></div>` : ''}
+  ${items.map(exCard).join('')}
+  ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>加動作</button>`
+    : `<div class="card empty"><h2>要練哪一台？</h2><p class="mute">文心南廠的器械都在清單裡，做過的會排在最前面，並帶出上次的重量。</p><button class="btn wide" data-pick>選第一個動作</button></div>`}`;
+}
+function tickRest() {
+  const r = $('#rest'); if (!r) return;
+  const s = Math.floor((Date.now() - r.dataset.t) / 1000);
+  r.textContent = r.dataset.t > 0 && s < 1200 ? `距上一組 ${Math.floor(s / 60)}:${pad(s % 60)}` : '';
+}
+setInterval(tickRest, 1000);
+
+function addItem(id) {
+  const w = DB.workouts[S.date] ||= { date: S.date, items: [] };
+  if (!w.items.some(i => i.ex === id)) w.items.push({ ex: id, sets: [] });
+  S.open = id; saveWo(S.date);
+  if (location.hash !== '#log' && location.hash) location.hash = '#log'; else render();
+  setTimeout(() => $(`[data-ex="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' }), 30);
+}
+function addSet() {
+  const id = S.open, e = ex(id), it = wo(S.date).items.find(i => i.ex === id), d = draftFor(id);
+  if (!(d.r > 0)) return toast(e.type === 'cardio' ? '先填時間' : '次數要大於 0');
+  const u = pref(id).unit, before = record(id), s = { w: d.w || 0, r: d.r, u, t: Date.now() };
+  it.sets.push(s); delete S.draft[S.date + id]; saveWo(S.date); render();
+  if (before && (lower(e) ? metric(e, s, u) < metric(e, before, u) - 1e-6 : metric(e, s, u) > metric(e, before, u) + 1e-6)) toast(`新紀錄：${fmtSet(s, e)}`);
+}
+function editSet(i) {
+  const id = S.open, e = ex(id), it = wo(S.date).items.find(x => x.ex === id), s = it.sets[i], c = e.type === 'cardio';
+  const d = sheet(`${e.name} 第 ${i + 1} 組`, `<div class="grid2"><label>${c ? '距離（km）' : `重量（${s.u}）`}<input class="field" id="w" inputmode="decimal" value="${n1(s.w)}"></label><label>${c ? '時間（分）' : '次數'}<input class="field" id="r" inputmode="decimal" value="${n1(s.r)}"></label></div>
+    <div class="row" style="margin-top:16px"><button class="btn bad" id="del">刪除</button><button class="btn grow" id="ok">儲存</button></div>`);
+  $('#ok', d).onclick = () => { const w = num($('#w', d).value) ?? 0, r = num($('#r', d).value); if (!(r > 0)) return toast('次數或時間要大於 0'); Object.assign(s, { w, r }); saveWo(S.date); d.close(); render(); };
+  $('#del', d).onclick = () => { const day = S.date; it.sets.splice(i, 1); delete S.draft[day + id]; saveWo(day); d.close(); render(); toast('已刪除', () => { it.sets.splice(i, 0, s); saveWo(day); render(); }); };
+}
+const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) && x >= 0 ? x : null; };
+
+/* ---------- 選動作／器械清單 ---------- */
+function exList(mode) {
+  const recent = {}; dates().forEach(d => wo(d).items.forEach(i => i.sets.length && (recent[i.ex] = d)));
+  const q = S.q.trim().toLowerCase();
+  const hit = allEx().filter(e => (S.part === '全部' || e.part === S.part) && (!q || (e.name + e.eq.join() + e.part).toLowerCase().includes(q)));
+  const fixed = new Set(GYM.equipment.固定式), rank = e => recent[e.id] ? 0 : e.eq.some(x => fixed.has(x)) ? 1 : 2;
+  hit.sort((a, b) => rank(a) - rank(b) || (recent[b.id] || '').localeCompare(recent[a.id] || '') || PARTS.indexOf(a.part) - PARTS.indexOf(b.part));
+  return hit.map(e => `<div class="listrow" style="padding:0"><button class="grow" style="text-align:left;padding:10px 0" data-${mode}="${esc(e.id)}"><b>${esc(e.name)}</b><br><span class="mute">${esc(e.eq.join('、') || '自訂動作')}</span></button>
+    ${mode === 'choose' ? `<button class="text" style="margin:0" data-info="${esc(e.id)}">要領</button>` : `<span class="mute">${recent[e.id] ? md(recent[e.id]) : ''}</span>`}</div>`).join('')
+    || `<p class="mute" style="padding:18px 0">找不到「${esc(S.q)}」，可以用下面的按鈕自己加。</p>`;
+}
+const filters = () => `<input class="field" id="q" type="search" placeholder="搜尋動作或器械" value="${esc(S.q)}" aria-label="搜尋動作或器械"><div class="chips">${['全部', ...PARTS].map(p => `<button class="chip" data-part="${p}" aria-pressed="${S.part === p}">${p}</button>`).join('')}</div>`;
+function wireFilters(root, mode) {
+  const upd = () => { $('#exl', root).innerHTML = exList(mode); root.querySelectorAll('[data-part]').forEach(b => b.setAttribute('aria-pressed', b.dataset.part === S.part)); };
+  $('#q', root).oninput = e => { S.q = e.target.value; upd(); };
+  root.querySelectorAll('[data-part]').forEach(b => b.onclick = () => { S.part = b.dataset.part; upd(); });
+}
+function picker() {
+  S.q = '';
+  const d = sheet('選動作', `${filters()}<div id="exl">${exList('choose')}</div><button class="btn ghost wide" id="new" style="margin-top:14px">新增自訂動作</button>`);
+  wireFilters(d, 'choose');
+  $('#exl', d).addEventListener('click', e => { const b = e.target.closest('[data-choose]'); if (b) { d.close(); addItem(b.dataset.choose); } });
+  $('#new', d).onclick = () => customForm(id => { d.close(); addItem(id); });
+}
+function customForm(done) {
+  const d = sheet('新增自訂動作', `<p class="mute" style="margin-bottom:14px">同一種器械有好幾台、重量感不同時，也可以分開建，例如「坐姿胸推（gym80）」。</p>
+    <label class="mute">名稱<input class="field" id="cn" value="${esc(S.q)}"></label>
+    <label class="mute" style="display:block;margin-top:12px">部位<select class="field" id="cp">${PARTS.map(p => `<option ${p === S.part ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+    <label class="mute" style="display:block;margin-top:12px">記錄方式<select class="field" id="ct"><option value="w">重量與次數</option><option value="bw">徒手次數，可加重</option><option value="assist">輔助重量（越輕越強）</option><option value="cardio">時間與距離</option></select></label>
+    <button class="btn wide" id="ok" style="margin-top:18px">新增</button>`);
+  $('#ok', d).onclick = async () => {
+    const name = $('#cn', d).value.trim(); if (!name) return toast('先填名稱');
+    const e = { id: 'c' + Date.now(), name, eq: [], part: $('#cp', d).value, type: $('#ct', d).value };
+    DB.custom.push(e); await saveKV('custom'); d.close(); done(e.id);
+  };
+}
+function viewGym() {
+  return `<div class="head"><div><h1>器械與要領</h1><p class="mute">${GYM.name}</p></div></div><div class="card">${filters()}<div id="exl">${exList('info')}</div>
+    <button class="btn ghost wide" data-custom style="margin-top:14px">新增自訂動作</button></div>
+    <p class="mute" style="padding:0 4px">器械清單整理自健身遊牧的場館頁（2026-12），現場有出入時用自訂動作補上。要領是一般原則，不舒服就停，或請現場人員協助。</p>`;
+}
+function info(id) {
+  const e = ex(id), p = pref(id), rec = record(id), h = hist(id);
+  const pts = h.map(x => ({ date: x.date, v: metric(e, bestOf(e, x.sets, p.unit), p.unit) }));
+  const list = (t, a) => a ? `<h3 style="margin-top:14px">${t}</h3><ul class="cues">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  const d = sheet(e.name, `<p class="mute">${esc(e.part)}${e.eq.length ? `　${esc(e.eq.join('、'))}` : ''}</p>
+    <section><h3><label for="nt">我的筆記</label></h3><textarea class="field" id="nt" style="margin-top:6px" placeholder="座椅、握把、手感，想到什麼就寫什麼。訓練時會顯示在這個動作上。">${esc(p.note)}</textarea></section>
+    <section>${list('準備姿勢', e.prep)}${list('怎麼做', e.move)}${list('避免', e.avoid)}</section>
+    <section><h3>進步</h3>${rec ? `<p style="margin-top:6px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">${metricName(e)}，${rec.date.replace(/-/g, '/')}</span></p>` : ''}${chart(pts, metricUnit(e))}
+      ${h.slice(-6).reverse().map(x => `<div class="listrow"><span>${md(x.date)}</span><span class="num" style="text-align:right">${x.sets.map(s => esc(fmtSet(s, e))).join('、')}</span></div>`).join('')}</section>
+    ${e.type === 'cardio' ? '' : `<section class="grid2"><label>重量單位<select class="field" id="un"><option ${p.unit === 'kg' ? 'selected' : ''}>kg</option><option ${p.unit === 'lb' ? 'selected' : ''}>lb</option></select></label>
+      <label>＋／− 每次增減<select class="field" id="st">${[.5, 1, 1.25, 2, 2.5, 4.5, 5, 7, 10, 15].map(x => `<option ${x === stepOf(id) ? 'selected' : ''}>${x}</option>`).join('')}</select></label></section>`}
+    ${id[0] === 'c' && DB.custom.some(c => c.id === id) ? '<button class="btn bad wide" id="rm" style="margin-top:14px">從清單移除這個動作</button>' : ''}`, render);
+  $('#nt', d).oninput = ev => setPref(id, { note: ev.target.value });
+  if ($('#un', d)) {
+    $('#un', d).onchange = ev => { setPref(id, { unit: ev.target.value, step: null }); S.draft = {}; d.close(); info(id); };
+    $('#st', d).onchange = ev => setPref(id, { step: +ev.target.value });
+  }
+  if ($('#rm', d)) $('#rm', d).onclick = () => { const c = DB.custom.find(c => c.id === id); c.gone = true; saveKV('custom'); d.close(); toast('已移除，舊紀錄還在', () => { delete c.gone; saveKV('custom'); render(); }); };
+}
+
+/* ---------- 日曆 ---------- */
+const SHORT = { 手臂: '臂', 腿臀: '腿', 核心: '核', 全身: '全', 有氧: '氧' };
+const partsOf = d => [...new Set((wo(d)?.items || []).filter(i => i.sets.length).map(i => ex(i.ex).part))].sort((a, b) => PARTS.indexOf(a) - PARTS.indexOf(b));
+function viewCal() {
+  const [y, m] = S.month.split('-').map(Number), first = new Date(y, m - 1, 1).getDay(), len = new Date(y, m, 0).getDate();
+  const ds = Array.from({ length: len }, (_, i) => `${S.month}-${pad(i + 1)}`), trained = ds.filter(d => partsOf(d).length);
+  const items = (wo(S.day)?.items || []).filter(i => i.sets.length), ib = DB.inbody.filter(x => x.date === S.day);
+  return `<div class="head"><div><h1>${y} 年 ${m} 月</h1><p class="mute">練了 ${trained.length} 天，${trained.reduce((a, d) => a + wo(d).items.reduce((b, i) => b + i.sets.length, 0), 0)} 組</p></div>
+    <div class="row"><button class="icon" data-mon="-1" aria-label="上個月">${ICON.prev}</button><button class="icon" data-mon="1" aria-label="下個月">${ICON.next}</button></div></div>
+  <div class="card"><div class="cal">${[...WEEK].map(w => `<span>${w}</span>`).join('')}${'<div></div>'.repeat(first)}
+    ${ds.map(d => { const p = partsOf(d), b = DB.inbody.some(x => x.date === d); return `<button class="day ${p.length ? 'has' : ''} ${d === today() ? 'today' : ''}" data-day="${d}" aria-pressed="${d === S.day}" aria-label="${longDate(d)} ${p.join('、')}${b ? ' InBody' : ''}">${+d.slice(8)}<em>${p.slice(0, 4).map(x => SHORT[x] || x).join('')}</em>${b ? '<em>InBody</em>' : ''}</button>`; }).join('')}</div></div>
+  <div class="card"><div class="row between"><h2>${longDate(S.day)}</h2>${S.day <= today() ? `<button class="text" data-goto="${S.day}">${items.length ? '編輯' : '補記這天'}</button>` : ''}</div>
+    ${items.map(i => `<button class="listrow" data-info="${esc(i.ex)}"><span>${esc(ex(i.ex).name)}</span><span class="num mute" style="text-align:right">${i.sets.map(s => esc(fmtSet(s, ex(i.ex)))).join('、')}</span></button>`).join('')}
+    ${ib.map(x => `<div class="listrow"><span>InBody</span><span class="num mute">${n1(x.weight)} kg，體脂 ${x.pbf ? n1(x.pbf) + '%' : '未填'}</span></div>`).join('')}
+    ${items.length || ib.length ? '' : '<p class="mute">沒有紀錄</p>'}</div>`;
+}
+
+/* ---------- 進步 ---------- */
+function viewProg() {
+  const ids = [...new Set(dates().flatMap(d => wo(d).items.filter(i => i.sets.length).map(i => i.ex)))].map(id => ({ id, h: hist(id) })).sort((a, b) => b.h.at(-1).date.localeCompare(a.h.at(-1).date));
+  if (!ids.length) return `<div class="head"><h1>進步</h1></div><div class="card empty"><h2>記錄後就會出現曲線</h2><p class="mute">每個動作的重量變化和個人紀錄都會放在這裡。</p><a href="#log"><button class="btn wide">去記第一組</button></a></div>`;
+  if (!ids.some(x => x.id === S.prog)) S.prog = (ids.find(x => x.h.length > 1) || ids[0]).id;
+  const e = ex(S.prog), u = pref(S.prog).unit, h = hist(S.prog), rec = record(S.prog);
+  return `<div class="head"><h1>進步</h1></div>
+  <div class="card"><label class="mute" for="ps">動作</label><select class="field" id="ps">${ids.map(x => `<option value="${esc(x.id)}" ${x.id === S.prog ? 'selected' : ''}>${esc(ex(x.id).name)}</option>`).join('')}</select>
+    <p style="margin-top:14px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">個人紀錄，${rec.date.replace(/-/g, '/')}</span></p>
+    <p class="mute" style="margin-top:14px">每次訓練的${metricName(e)}（${metricUnit(e)}）${lower(e) ? '，往下是進步' : ''}</p>${chart(h.map(x => ({ date: x.date, v: metric(e, bestOf(e, x.sets, u), u) })), metricUnit(e))}</div>
+  <div class="card"><h2 style="margin-bottom:6px">個人紀錄</h2>${ids.map(({ id }) => { const r = record(id); return `<button class="listrow" data-info="${esc(id)}"><span>${esc(ex(id).name)}</span><span style="text-align:right"><b class="num">${esc(fmtSet(r, ex(id)))}</b><br><span class="mute">${md(r.date)}</span></span></button>`; }).join('')}</div>`;
+}
+
+/* ---------- InBody ---------- */
+const IBF = [['weight', '體重', 'kg'], ['smm', '骨骼肌重', 'kg'], ['pbf', '體脂率', '%'], ['fat', '體脂肪重', 'kg'], ['bmr', '基礎代謝', 'kcal'], ['score', 'InBody 分數', '分']];
+const SEG = [['la', '左臂肌肉'], ['ra', '右臂肌肉'], ['tr', '軀幹肌肉'], ['ll', '左腿肌肉'], ['rl', '右腿肌肉']];
+function viewBody() {
+  const L = DB.inbody, a = L.at(-1), b = L.at(-2);
+  const tile = ([k, n, u]) => { const dv = a[k] && b?.[k] ? a[k] - b[k] : null; return `<div><span class="mute">${n}</span><div class="big">${a[k] ? n1(a[k]) : '–'}<small>${u}</small></div><span class="mute num">${dv == null ? '' : (dv > 0 ? '+' : dv < 0 ? '−' : '±') + n1(Math.abs(Math.round(dv * 10) / 10))}</span></div>`; };
+  return `<div class="head"><div><h1>InBody</h1><p class="mute">${a ? `最近一次 ${a.date.replace(/-/g, '/')}${b ? `，和 ${md(b.date)} 相比` : ''}` : '還沒有紀錄'}</p></div></div>
+  <div class="card">${a ? `<div class="tiles" style="margin-bottom:14px">${IBF.slice(0, 3).map(tile).join('')}</div>` : '<h2>拍下報告，手機會自己讀數字</h2><p class="mute" style="margin:4px 0 14px">在手機上處理，不會上傳，沒網路也能用。存檔前你可以先核對。</p>'}
+    <label class="btn wide" style="display:grid;place-items:center">拍報告<input type="file" accept="image/*" capture="environment" data-photo hidden></label>
+    <div class="row" style="margin-top:8px"><label class="btn ghost grow" style="display:grid;place-items:center">選相簿照片<input type="file" accept="image/*" data-photo hidden></label><button class="btn ghost grow" data-manual>自己輸入</button></div></div>
+  ${a ? IBF.slice(0, 3).map(([k, n, u]) => `<div class="card"><h3>${n}（${u}）</h3>${chart(L.filter(x => x[k]).map(x => ({ date: x.date, v: x[k] })), u)}</div>`).join('') + `
+  <div class="card"><h2>歷次紀錄</h2><div class="scroll"><table><tr><th>日期</th><th>體重</th><th>骨骼肌</th><th>體脂率</th><th>體脂重</th><th></th></tr>${[...L].reverse().map(x => `<tr><td>${x.date.slice(2).replace(/-/g, '/')}</td>${['weight', 'smm', 'pbf', 'fat'].map(k => `<td>${x[k] ? n1(x[k]) : '–'}</td>`).join('')}<td><button class="text" style="margin:0" data-ib="${esc(x.id)}">看</button></td></tr>`).join('')}</table></div></div>` : ''}`;
+}
+async function ibForm(rec, blob, read) {
+  const isNew = !rec, r = rec || { id: 'ib' + Date.now(), date: today() };
+  if (!blob && r.photo) blob = await tx('photos', 'readonly', s => s.get(r.id)).catch(() => null);
+  const url = blob && URL.createObjectURL(blob);
+  const f = (k, n, u) => `<label>${n}${u ? `（${u}）` : ''}<input class="field" name="${k}" inputmode="decimal" value="${r[k] ?? ''}"></label>`;
+  const d = sheet(isNew ? '新增 InBody' : 'InBody 紀錄', `${url ? `<img class="photo" src="${url}" alt="InBody 報告照片">` : ''}<p class="note" id="st" ${read ? '' : 'hidden'}></p>
+    <div class="grid2"><label style="grid-column:1/-1">日期<input class="field" type="date" name="date" value="${r.date}" max="${today()}"></label>${IBF.map(x => f(...x)).join('')}</div>
+    <details style="margin-top:16px" ${SEG.some(([k]) => r[k]) ? 'open' : ''}><summary class="mute" style="min-height:44px;line-height:44px">部位別肌肉量（選填）</summary><div class="grid2">${SEG.map(([k, n]) => f(k, n, 'kg')).join('')}</div></details>
+    <div class="row" style="margin-top:18px">${isNew ? '' : '<button class="btn bad" id="del">刪除</button>'}<button class="btn grow" id="ok">儲存</button></div>`, () => url && URL.revokeObjectURL(url));
+  const el = k => $(`[name=${k}]`, d), st = $('#st', d), say = (t, c = '') => { st.hidden = !t; st.textContent = t; st.className = 'note ' + c; };
+  const vals = () => Object.fromEntries([...IBF, ...SEG].map(([k]) => [k, num(el(k).value)]).filter(x => x[1]));
+  const verify = () => { const c = InBody.check(vals()); if (c) say(c, 'bad'); else if (c === '') say('體重、體脂率、體脂肪重互相吻合', 'good'); else say(''); };
+  let touched = new Set(), busy = false;
+  d.addEventListener('input', e => { touched.add(e.target.name); if (!busy && e.target.name !== 'date') verify(); });
+  $('#ok', d).onclick = async () => {
+    const v = vals(); if (!v.weight) return toast('至少要填體重'); if (!el('date').value) return toast('先選日期');
+    const o = { id: r.id, date: el('date').value, ...v, photo: !!blob };
+    try { if (blob && isNew) await save('photos', s => s.put(blob, o.id)); await save('inbody', s => s.put(o)); } catch { return; }
+    DB.inbody = DB.inbody.filter(x => x.id !== o.id).concat(o).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    d.close(); render(); toast('已儲存');
+  };
+  if ($('#del', d)) $('#del', d).onclick = async () => {
+    await save('inbody', s => s.delete(r.id)); DB.inbody = DB.inbody.filter(x => x.id !== r.id); d.close(); render();
+    toast('已刪除', async () => { await save('inbody', s => s.put(r)); DB.inbody = DB.inbody.concat(r).sort((a, b) => a.date.localeCompare(b.date)); render(); });
+  };
+  if (!read) return;
+  busy = true;
+  try {
+    const x = await InBody.read(read, t => d.isConnected && say(t));
+    if (!d.isConnected) return;
+    for (const k of ['date', ...IBF.map(i => i[0])]) if (x[k] && !touched.has(k) && (k !== 'date' || x.date <= today()) && (k !== 'smm' || x.smmSure)) el(k).value = x[k];
+    const miss = ['weight', 'smm', 'pbf', 'fat'].filter(k => !el(k).value).map(k => IBF.find(i => i[0] === k)[1]);
+    if (!x.weight) say('這張讀不出來。把報告攤平、拍滿畫面、避開反光再試一次，或直接在下面輸入。', 'bad');
+    else if (miss.length) say(`${miss.join('、')}沒把握，請對照照片補上${x.ok ? '，其餘已驗算通過' : '，其他數字也核對一下'}。`, 'bad');
+    else if (x.ok) say(`數字互相驗算通過${x.date ? '' : '，但日期沒讀到，請確認日期'}。骨骼肌重是依版面位置判斷，存檔前瞄一眼照片。`, 'good');
+    else say('讀到了，但沒有足夠數字可以驗算，請逐項核對。');
+  } catch (err) { console.error(err); if (d.isConnected) say('辨識模組載入失敗。第一次使用需要網路下載（約 7 MB），也可以直接輸入。', 'bad'); }
+  busy = false;
+}
+async function onPhoto(file) {
+  let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { return toast('這個檔案打不開，請選 JPG 或 PNG'); }
+  const small = await new Promise(r => InBody.toCanvas(bmp, 1600).toBlob(r, 'image/jpeg', 0.82));
+  ibForm(null, small, file);
+}
+
+/* ---------- 設定與備份 ---------- */
+const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+async function exportData() {
+  const photos = {};
+  for (const x of DB.inbody) if (x.photo) { const p = await tx('photos', 'readonly', s => s.get(x.id)); if (p) photos[x.id] = await b64(p); }
+  const blob = new Blob([JSON.stringify({ app: 'gym-log', v: 1, at: new Date().toISOString(), workouts: Object.values(DB.workouts), inbody: DB.inbody, prefs: DB.prefs, custom: DB.custom, photos })], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gym-log-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
+  DB.cfg.backup = Date.now(); await saveKV('cfg'); toast('備份已下載');
+}
+async function importData(file) {
+  let j; try { j = JSON.parse(await file.text()); if (j.app !== 'gym-log' || !Array.isArray(j.workouts) || !Array.isArray(j.inbody)) throw 0; } catch { return toast('這不是練功簿的備份檔'); }
+  if (!await confirmBox('匯入備份', `備份裡有 ${j.workouts.length} 天訓練、${j.inbody.length} 筆 InBody。同一天的紀錄會以備份為準，其他保留。`, '匯入')) return;
+  for (const w of j.workouts) { DB.workouts[w.date] = w; await save('workouts', s => s.put(w)); }
+  for (const x of j.inbody) { DB.inbody = DB.inbody.filter(y => y.id !== x.id).concat(x); await save('inbody', s => s.put(x)); }
+  for (const [k, v] of Object.entries(j.photos || {})) if (/^data:image\//.test(v)) { const [h, b] = v.split(','); const blob = new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: h.slice(5, h.indexOf(';')) }); await save('photos', s => s.put(blob, k)); }
+  DB.inbody.sort((a, b) => a.date.localeCompare(b.date)); Object.assign(DB.prefs, j.prefs);
+  for (const c of j.custom || []) if (!DB.custom.some(x => x.id === c.id)) DB.custom.push(c);
+  await saveKV('prefs'); await saveKV('custom'); document.querySelectorAll('dialog').forEach(d => d.close()); render(); toast('匯入完成');
+}
+async function settings() {
+  const kept = await navigator.storage?.persisted?.().catch(() => false);
+  const d = sheet('設定與備份', `<p>紀錄只存在這支手機。換手機、清除瀏覽器資料或解除安裝都會消失，記得定期備份。</p>
+    <p class="mute" style="margin:8px 0 16px">${DB.cfg.backup ? `上次備份 ${ymd(new Date(DB.cfg.backup)).replace(/-/g, '/')}` : '還沒備份過'}。${kept ? '系統已允許長期保存。' : '系統尚未允許長期保存，安裝到主畫面後通常就會允許。'}</p>
+    <button class="btn wide" id="ex">下載備份檔</button><label class="btn ghost wide" style="display:grid;place-items:center;margin-top:8px">匯入備份檔<input type="file" accept=".json,application/json" id="im" hidden></label>
+    ${installEvt ? '<button class="btn ghost wide" id="ins" style="margin-top:8px">安裝到主畫面</button>' : ''}`);
+  $('#ex', d).onclick = exportData; $('#im', d).onchange = e => e.target.files[0] && importData(e.target.files[0]);
+  if ($('#ins', d)) $('#ins', d).onclick = () => { installEvt.prompt(); installEvt = null; d.close(); };
+}
+let installEvt; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+
+/* ---------- 路由與事件 ---------- */
+const TABS = [['log', '訓練', viewLog], ['cal', '日曆', viewCal], ['prog', '進步', viewProg], ['body', 'InBody', viewBody], ['gym', '器械', viewGym]];
+const tab = () => TABS.find(t => '#' + t[0] === location.hash) || TABS[0];
+function render() {
+  const t = tab();
+  $('#view').innerHTML = t[2]();
+  $('#tabs').innerHTML = TABS.map(([k, n]) => `<a href="#${k}" ${k === t[0] ? 'aria-current="page"' : ''}>${ICON[k]}${n}</a>`).join('');
+  if (t[0] === 'gym') wireFilters($('#view'), 'info');
+  if (t[0] === 'prog' && $('#ps')) $('#ps').onchange = e => { S.prog = e.target.value; render(); };
+  tickRest();
+}
+addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); S.q = ''; S.part = '全部'; render(); scrollTo(0, 0); });
+// 跨日重新打開時跳回今天
+let seen = today(); document.addEventListener('visibilitychange', () => { if (!document.hidden && seen !== today()) { if (S.date === seen) S.date = today(); S.day = today(); S.month = today().slice(0, 7); seen = today(); S.open = null; render(); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if ('info' in d) info(d.info);
+  else if ('open' in d) { S.open = d.open || null; render(); }
+  else if ('pick' in d) picker();
+  else if ('add' in d) addSet();
+  else if ('edit' in d) editSet(+d.edit);
+  else if ('step' in d) { const f = draftFor(S.open), c = ex(S.open).type === 'cardio', st = d.step === 'r' ? 1 : c ? 0.5 : stepOf(S.open); f[d.step] = Math.max(0, Math.round((f[d.step] + st * d.dir) * 100) / 100); $(`[data-in=${d.step}]`).value = n1(f[d.step]); }
+  else if ('drop' in d) { const w = wo(S.date); w.items = w.items.filter(i => i.ex !== S.open); S.open = null; saveWo(S.date); render(); }
+  else if ('settings' in d) settings();
+  else if ('today' in d) { S.date = today(); S.open = null; render(); }
+  else if ('day' in d) { S.day = d.day; render(); }
+  else if ('mon' in d) { const [y, m] = S.month.split('-').map(Number); S.month = ymd(new Date(y, m - 1 + +d.mon, 1)).slice(0, 7); render(); }
+  else if ('goto' in d) { S.date = d.goto; S.open = null; location.hash = '#log'; }
+  else if ('custom' in d) customForm(() => render());
+  else if ('manual' in d) ibForm();
+  else if ('ib' in d) ibForm(DB.inbody.find(x => x.id === d.ib));
+});
+document.addEventListener('input', e => { const k = e.target.dataset?.in; if (k) draftFor(S.open)[k] = num(e.target.value) ?? 0; });
+document.addEventListener('focusin', e => { if (e.target.dataset?.in) e.target.select(); });
+document.addEventListener('change', e => { if ('photo' in (e.target.dataset || {}) && e.target.files[0]) { onPhoto(e.target.files[0]); e.target.value = ''; } });
+
+(async () => {
+  try {
+    idb = await openDB();
+    for (const w of await tx('workouts', 'readonly', s => s.getAll())) DB.workouts[w.date] = w;
+    DB.inbody = (await tx('inbody', 'readonly', s => s.getAll())).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    for (const k of ['prefs', 'custom', 'cfg']) DB[k] = await tx('kv', 'readonly', s => s.get(k)) || DB[k];
+  } catch (e) { console.error(e); $('#view').innerHTML = '<div class="card empty"><h2>打不開手機的儲存空間</h2><p class="mute">請不要用無痕模式，然後重新整理。</p></div>'; return; }
+  S.open = wo(S.date)?.items.at(-1)?.ex || null;
+  render();
+  navigator.storage?.persist?.();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') { await navigator.serviceWorker.register('sw.js'); (await navigator.serviceWorker.ready).active.postMessage('warm'); }
+})();
