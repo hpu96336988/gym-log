@@ -221,28 +221,22 @@ function moveSheet(from) {
     toast(`已移到 ${md(t)}`, async () => { for (const [x, w] of old) { if (w) DB.workouts[x] = w; else DB.workouts[x] = { date: x, items: [] }; await saveWo(x); } goDay(from); });
   };
 }
-// 一天的訓練轉成文字，例如「後腿勾 3組 腿推 3組」
+// 一天的訓練轉成文字，例如「腿後彎舉 3組 腿推 3組」
 const COPY_FMT = [['line', '排成一行，只有組數'], ['rows', '一個動作一行，只有組數'], ['full', '一個動作一行，含重量次數']];
-const briefOf = id => pref(id).brief || BRIEF[id] || ex(id).name;
 function dayText(day, fmt = DB.cfg.copy || 'line') {
   const out = [];
-  blocks(wo(day)?.items || []).forEach((b, bi) => {
+  blocks(wo(day)?.items || []).forEach(b => {
     const list = b.filter(i => i.sets.length).map(i => ({ i, id: i.ex }));
     for (const { i, id } of list) {
       const e = ex(id), parts = groups(i.sets).reduce((m, g) => { const v = vOf(g[0]); m.set(v, [...(m.get(v) || []), ...g]); return m; }, new Map());
       for (const [v, sets] of parts) {
-        const name = v.replace(/・|（.*?）/g, '') + briefOf(id), n = nSets(sets), min = e.type === 'cardio' ? sets.reduce((s, x) => s + x.r, 0) : 0, det = groups(sets).map(g => g.map(s => fmtSet(s, e)).join(' → ')).join('、');
+        const name = v.replace(/・|（.*?）/g, '') + e.name, n = nSets(sets), min = e.type === 'cardio' ? sets.reduce((s, x) => s + x.r, 0) : 0, det = groups(sets).map(g => g.map(s => fmtSet(s, e)).join(' → ')).join('、');
         const same = fmt !== 'full' && out.find(o => o.name === name);
-        if (!same) out.push({ name, n, min, det, bi, id });
-        else if (same.bi === bi && same.id !== id) same.n = Math.max(same.n, n); // 同一組合裡取一樣的簡稱，視為一起做
+        if (!same) out.push({ name, n, min, det });
         else { same.n += n; same.min += min; }
       }
     }
   });
-  if (fmt !== 'full') { // 內收、外展組數一樣就合寫
-    const x = out.find(o => o.name === '外展'), y = out.find(o => o.name === '內收');
-    if (x && y && x.n === y.n) { const f = out.indexOf(x) < out.indexOf(y) ? x : y; f.name = '內外展'; out.splice(out.indexOf(f === x ? y : x), 1); }
-  }
   return out.map(o => `${o.name} ${fmt === 'full' ? o.det : o.min ? `${n1(o.min)}分` : `${o.n}組`}`).join(fmt === 'line' ? ' ' : '\n');
 }
 async function copyDay(day) {
@@ -360,12 +354,10 @@ function info(id) {
     ${tab()[0] === 'gym' && !e.gone ? '<button class="btn wide" id="go" style="margin-top:14px">加到今天的訓練</button>' : ''}<section>${list('準備姿勢', e.prep)}${list('怎麼做', e.move)}${list('避免', e.avoid)}</section>
     <section><h3>進步</h3>${rec ? `<p style="margin-top:6px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">${metricName(e)}${rec.v ? `（${esc(rec.v)}）` : ''}，${rec.date.replace(/-/g, '/')}</span></p>` : ''}${chart(pts, metricUnit(e))}
       ${h.slice(-6).reverse().map(x => `<div class="listrow"><span>${md(x.date)}</span><span class="num" style="text-align:right">${esc(fmtSets(x.sets, e))}</span></div>`).join('')}</section>
-    <section><h3><label for="bn">複製文字時的名稱</label></h3><input class="field" id="bn" style="margin-top:6px" autocomplete="off" placeholder="${esc(BRIEF[id] || e.name)}" value="${esc(p.brief || '')}"></section>
     ${e.type === 'cardio' ? '' : `<section class="grid2"><label>重量單位<select class="field" id="un"><option ${p.unit === 'kg' ? 'selected' : ''}>kg</option><option ${p.unit === 'lb' ? 'selected' : ''}>lb</option></select></label>
       <label>＋／− 每次增減<select class="field" id="st">${[.5, 1, 1.25, 2, 2.5, 4.5, 5, 7, 10, 15].map(x => `<option ${x === stepOf(id) ? 'selected' : ''}>${x}</option>`).join('')}</select></label></section>`}
     ${id[0] === 'c' && DB.custom.some(c => c.id === id) ? '<button class="btn bad wide" id="rm" style="margin-top:14px">從清單移除這個動作</button>' : ''}`, render);
   if ($('#go', d)) $('#go', d).onclick = () => { d.close(); S.date = today(); addItem(id); };
-  $('#bn', d).oninput = ev => setPref(id, { brief: ev.target.value.trim() });
   $('#nt', d).oninput = ev => setPref(id, { note: ev.target.value });
   if ($('#un', d)) {
     $('#un', d).onchange = ev => { setPref(id, { unit: ev.target.value, step: null }); S.draft = {}; d.close(); info(id); };
