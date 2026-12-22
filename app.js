@@ -46,7 +46,7 @@ const saveWo = d => {
   return w && save('workouts', s => s.put(w));
 };
 const dates = () => Object.keys(DB.workouts).sort();
-const hist = id => dates().map(d => ({ date: d, sets: (wo(d).items.find(i => i.ex === id) || {}).sets || [] })).filter(h => h.sets.length);
+const hist = id => dates().map(d => ({ date: d, sets: wo(d).items.filter(i => i.ex === id).flatMap(i => i.sets) })).filter(h => h.sets.length);
 const lastBefore = (id, d) => hist(id).filter(h => h.date < d).pop();
 
 const fmtSet = (s, e) => e.type === 'cardio' ? `${n1(s.r)} 分${s.w ? ` · ${n1(s.w)} km` : ''}`
@@ -57,7 +57,18 @@ const nSets = sets => groups(sets).length;
 const fmtSets = (sets, e) => groups(sets).reduce((o, g) => { const v = g[0].v || '', t = g.map(s => fmtSet(s, e)).join(' → '); if (o.length && o.at(-1)[0] === v) o.at(-1)[1] += '、' + t; else o.push([v, t]); return o; }, []).map(([v, t]) => (v ? v + '：' : '') + t).join('；');
 // 細項（握距、握法…）：每組記成「寬握・正手」這樣的字串；上次重量與個人紀錄都以相同細項來比
 const vOf = s => s.v || '';
-const curV = id => { const it = wo(S.date)?.items.find(i => i.ex === id); return it?.v ?? vOf(it?.sets.at(-1) || lastBefore(id, S.date)?.sets.at(-1) || {}); };
+// 一天的紀錄 = 多個「組合」；組合 = 一個動作，或 ss 相同、輪流做的幾個動作。每筆動作有自己的 id，所以同一動作可以出現在不同組合
+const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const norm = w => { for (const i of w.items) i.id ||= newId(); return w; };
+const itOf = k => wo(S.date)?.items.find(i => i.id === k);
+const blocks = items => items.reduce((b, i) => { const g = i.ss && b.find(x => x[0].ss === i.ss); if (g) g.push(i); else b.push([i]); return b; }, []);
+// 還沒選做法時，沿用上次「第幾次出現」相同的那一個
+const curV = it => {
+  if (it.v != null) return it.v; if (it.sets.length) return vOf(it.sets.at(-1));
+  const p = lastBefore(it.ex, S.date); if (!p) return '';
+  const old = wo(p.date).items.filter(i => i.ex === it.ex && i.sets.length), k = wo(S.date).items.filter(i => i.ex === it.ex).indexOf(it);
+  return vOf((old[k] || old.at(-1)).sets.at(-1));
+};
 const lastSame = (id, d, v) => hist(id).filter(h => h.date < d).map(h => ({ ...h, sets: h.sets.filter(s => vOf(s) === v) })).filter(h => h.sets.length).pop();
 const optChips = (id, v) => { const on = v.split('・'); return OPTS[id].map(([n, o]) => `<h3 style="margin-top:14px">${n}</h3><div class="chips wrap" data-grp>${o.map(x => `<button class="chip" data-opt="${x}" aria-pressed="${on.includes(x)}">${x}</button>`).join('')}</div>`).join('') + (OPTS[id].flatMap(g => g[1]).some(x => OPT_HELP[x]) ? `<p class="mute" style="margin-top:8px">${OPTS[id].flatMap(g => g[1]).filter(x => OPT_HELP[x]).map(x => `${x}：${OPT_HELP[x]}`).join('<br>')}</p>` : ''); };
 const readChips = root => [...root.querySelectorAll('[data-grp] [aria-pressed=true]')].map(b => b.dataset.opt).join('・');
@@ -128,9 +139,11 @@ for (const t of ['pointerdown', 'pointermove']) document.addEventListener(t, e =
 });
 
 /* ---------- 訓練 ---------- */
-function draftFor(id) {
-  const k = S.date + id + (S.drop ? ':d' : ''); if (S.draft[k]) return S.draft[k];
-  const e = ex(id), u = pref(id).unit, v = curV(id), sets = wo(S.date)?.items.find(i => i.ex === id)?.sets || [], g = groups(sets.filter(s => vOf(s) === v)), last = groups((lastSame(id, S.date, v) || lastBefore(id, S.date))?.sets || []);
+// 今天到這筆為止、相同動作與做法的所有組（前面的組合也算進去，才對得上「上次第幾組」）
+const sameV = (it, v) => { const a = wo(S.date).items; return a.slice(0, a.indexOf(it) + 1).filter(i => i.ex === it.ex).flatMap(i => i.sets).filter(s => vOf(s) === v); };
+function draftFor(it) {
+  const id = it.ex, k = it.id + (S.drop ? ':d' : ''); if (S.draft[k]) return S.draft[k];
+  const e = ex(id), u = pref(id).unit, v = curV(it), sets = it.sets, g = groups(sameV(it, v)), last = groups((lastSame(id, S.date, v) || lastBefore(id, S.date))?.sets || []);
   const use = b => ({ w: b.u === u || e.type === 'cardio' ? b.w : Math.round(conv(b.w, b.u, u) * 2) / 2, r: b.r });
   if (S.drop && sets.length) { // 有上次的遞減就照上次，沒有就先抓前一筆的八成
     const p = use(sets.at(-1)), ref = last[g.length - 1]?.[g.at(-1)?.length], st = stepOf(id);
@@ -141,16 +154,15 @@ function draftFor(id) {
   return S.draft[k] = base ? use(base) : { w: { w: 20, assist: 40, bw: 0, cardio: 0 }[e.type], r: e.type === 'cardio' ? 20 : 10 };
 }
 function exCard(it) {
-  const e = ex(it.ex), p = pref(it.ex), v = curV(it.ex), last = lastSame(it.ex, S.date, v), open = S.open === it.ex, w0 = wo(S.date), mates = ssOf(w0, it);
-  const tag = mates.length > 1 ? `<span class="ss">超級組 ${mates.indexOf(it) + 1}/${mates.length}</span>` : '';
+  const e = ex(it.ex), p = pref(it.ex), v = curV(it), last = lastSame(it.ex, S.date, v), open = S.open === it.id, mates = ssOf(wo(S.date), it), multi = mates.length > 1;
   const cardio = e.type === 'cardio';
-  if (!open) return `<div class="card"><button class="ex-head" data-open="${esc(it.ex)}"><span class="grow">${tag}<h2>${esc(e.name)}</h2><span class="mute num">${it.sets.length ? esc(fmtSets(it.sets, e)) : '還沒開始'}</span></span><span class="mute" style="white-space:nowrap">${nSets(it.sets)} 組</span></button></div>`;
-  const d = draftFor(it.ex), G = groups(it.sets), n = G.length, nv = groups(it.sets.filter(s => vOf(s) === v)).length, mixed = new Set(it.sets.map(vOf)).size > 1, drop = S.drop && n, lastT = Math.max(0, ...(mates.length ? mates : [it]).flatMap(i => i.sets.map(s => s.t || 0)));
+  if (!open) return `<div class="exrow"><button class="ex-head" data-open="${esc(it.id)}"><span class="grow"><h2>${esc(e.name)}</h2><span class="mute num">${it.sets.length ? esc(fmtSets(it.sets, e)) : v ? esc(v) + '，還沒開始' : '還沒開始'}</span></span><span class="mute" style="white-space:nowrap">${nSets(it.sets)} 組</span></button></div>`;
+  const d = draftFor(it), G = groups(it.sets), n = G.length, nv = groups(sameV(it, v)).length, mixed = new Set(it.sets.map(vOf)).size > 1, drop = S.drop && n, lastT = Math.max(0, ...(mates.length ? mates : [it]).flatMap(i => i.sets.map(s => s.t || 0)));
   const isPR = s => { const r = record(it.ex, vOf(s)); return r.date === S.date && r.t === s.t && !!lastSame(it.ex, S.date, vOf(s)); };
   const step = (k, label, dec) => `<div><label for="in-${k}">${label}</label><div class="step"><button data-step="${k}" data-dir="-1" aria-label="${label}減少">−</button><input id="in-${k}" data-in="${k}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${n1(d[k])}"><button data-step="${k}" data-dir="1" aria-label="${label}增加">+</button></div></div>`;
   const wl = { w: `重量（${p.unit}）`, assist: `輔助重量（${p.unit}）`, bw: `額外加重（${p.unit}）`, cardio: '距離（km，可不填）' }[e.type];
-  return `<div class="card" data-ex="${esc(it.ex)}">
-    <div class="row between"><button class="ex-head grow" data-open=""><span>${tag}<h2>${esc(e.name)}</h2></span></button><button class="text" data-info="${esc(it.ex)}">要領與筆記</button></div>
+  return `<div class="exrow" data-ex="${esc(it.id)}">
+    <div class="row between"><button class="ex-head grow" data-open=""><h2>${esc(e.name)}</h2></button><button class="text" data-info="${esc(it.ex)}">要領與筆記</button></div>
     ${p.note ? `<p class="mynote">${esc(p.note)}</p>` : ''}
     <div class="stack">
       ${G.map((g, gi) => g.map((s, k) => `<button class="plate done ${k ? 'drop' : ''}" data-edit="${it.sets.indexOf(s)}" aria-label="修改第 ${gi + 1} 組${k ? ` 的${dropName(s, g[k - 1], e)}` : ''}"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新高</span>' : ''}<small>${mixed && !k && s.v ? esc(s.v) + '<br>' : ''}${k ? dropName(s, g[k - 1], e) : `第 ${gi + 1} 組`}</small></button>`).join('')).join('')}
@@ -158,7 +170,13 @@ function exCard(it) {
       <div class="row"><button class="btn grow" data-add>${drop ? `接在第 ${n} 組後面` : `記第 ${n + 1} ${cardio ? '段' : '組'}`}</button>${n && !cardio ? `<button class="btn ghost" style="background:var(--card)" data-drop-mode>${drop ? '換下一組' : '接遞減'}</button>` : ''}</div></div>
       ${last ? groups(last.sets).slice(nv + (drop ? 0 : 1)).map((g, i) => `<div class="plate next"><i></i><b>${esc(g.map(s => fmtSet(s, e)).join(' → '))}</b><small>上次第 ${nv + (drop ? 1 : 2) + i} 組</small></div>`).join('') : ''}
     </div>
-    <div class="row between" style="margin-top:10px"><span class="mute">${n ? `<span id="rest" data-t="${lastT}"></span>` : last ? `上次 ${md(last.date)}：${nSets(last.sets)} 組` : hist(it.ex).some(h => h.date < S.date) ? '這個做法第一次記' : '第一次做，先抓輕一點'}</span><span class="row" style="gap:18px">${cardio ? '' : mates.length > 1 ? '<button class="text" data-unss>解除超級組</button>' : ''}${cardio ? '' : `<button class="text" data-ss>${mates.length > 1 ? '再加一個' : '組成超級組'}</button>`}${n ? '' : '<button class="text" data-drop>移除</button>'}</span></div></div>`;
+    <div class="row between" style="margin-top:10px"><span class="mute">${n ? `<span id="rest" data-t="${lastT}"></span>` : last ? `上次 ${md(last.date)}：${nSets(last.sets)} 組` : hist(it.ex).some(h => h.date < S.date) ? '這個做法第一次記' : '第一次做，先抓輕一點'}</span>${multi ? `<span class="row" style="gap:18px"><button class="text" data-unss>移出組合</button><button class="text" data-del-ex>刪除動作</button></span>` : ''}</div></div>`;
+}
+function blockCard(b, i) {
+  const has = b.some(x => S.open === x.id), split = b.length === 1 && new Set(b[0].sets.map(vOf)).size > 1;
+  return `<section class="card block" aria-label="組合 ${i + 1}"><div class="row between block-head"><span class="mute">組合 ${i + 1}${b.length > 1 ? '，輪流做' : ''}</span><button class="text" data-del-block="${esc(b[0].id)}">刪除${b.length > 1 ? '組合' : ''}</button></div>
+    ${b.map(exCard).join('')}
+    ${has ? `<div class="block-foot">${split ? `<button class="text" data-split="${esc(b[0].id)}">依做法拆成不同組合</button>` : ''}<button class="text" data-ss="${esc(b.at(-1).id)}">＋ 在這個組合加動作</button></div>` : ''}</section>`;
 }
 function viewLog() {
   const w = wo(S.date), items = w?.items || [], isT = S.date === today();
@@ -168,28 +186,28 @@ function viewLog() {
     <div class="row" style="gap:6px"><button class="icon" data-shift="-1" aria-label="前一天">${ICON.prev}</button><button class="icon" data-shift="1" aria-label="後一天" ${isT ? 'disabled' : ''}>${ICON.next}</button><button class="icon" data-settings aria-label="設定與備份">${ICON.gear}</button></div></div>
   ${isT ? '' : `<button class="btn ghost wide" data-today style="margin-bottom:12px;background:var(--card)">回到今天</button>`}
   ${stale && isT ? `<div class="note row between" style="background:var(--card)"><span>${bk ? '超過 30 天沒備份了' : '還沒備份過紀錄'}</span><button class="text" data-settings>去備份</button></div>` : ''}
-  ${items.map(exCard).join('')}
-  ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>加動作</button>${n ? `<button class="btn ghost wide" style="margin-top:8px;background:transparent" data-move="${S.date}">日期記錯了？移到別天</button>` : ''}`
-    : `<div class="card empty"><h2>要練哪一台？</h2><p class="mute">做過的會排在最前面，並帶出上次的重量。</p><button class="btn wide" data-pick>選第一個動作</button></div>`}`;
+  ${blocks(items).map(blockCard).join('')}
+  ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>新增組合</button>${n ? `<button class="btn ghost wide" style="margin-top:8px;background:transparent" data-move="${S.date}">日期記錯了？移到別天</button>` : ''}`
+    : `<div class="card empty"><h2>要練哪一台？</h2><p class="mute">每次新增都是一個組合，同一個動作換握法再做，就另開一個組合。</p><button class="btn wide" data-pick>選第一個動作</button></div>`}`;
 }
 function goDay(d) { if (!d || d > today()) return; S.date = S.day = d; S.month = d.slice(0, 7); S.open = null; S.drop = false; S.draft = {}; render(); }
-// 把某天的紀錄（全部或勾選的動作）移到另一天；目標日已有同一個動作就接在後面
+// 把某天的紀錄（全部或勾選的動作）移到另一天；目標日原有的紀錄不變，移過去的加在後面
 function moveSheet(from) {
   const src = wo(from).items.filter(i => i.sets.length), y = toDate(from); y.setDate(y.getDate() - 1);
   const d = sheet('移到別天', `<label class="mute">從 ${longDate(from)} 移到<input class="field" type="date" id="to" value="${ymd(y)}" max="${today()}" style="margin-top:4px"></label>
-    <fieldset class="picks"><legend class="mute">要移動的動作</legend>${src.map((i, k) => `<label><input type="checkbox" value="${k}" checked><span class="grow">${esc(ex(i.ex).name)}</span><span class="mute">${nSets(i.sets)} 組</span></label>`).join('')}</fieldset>
+    <fieldset class="picks"><legend class="mute">要移動的動作</legend>${src.map((i, k) => `<label><input type="checkbox" value="${k}" checked><span class="grow">${esc(ex(i.ex).name)}${vOf(i.sets[0]) ? `<br><span class="mute">${esc(vOf(i.sets[0]))}</span>` : ''}</span><span class="mute">${nSets(i.sets)} 組</span></label>`).join('')}</fieldset>
     <p class="note" id="mi" hidden></p><button class="btn wide" id="ok"></button>`);
   const to = $('#to', d), picks = () => [...d.querySelectorAll('.picks input:checked')].map(c => src[+c.value]);
   const upd = () => {
     const t = to.value, p = picks(), ok = t && t !== from && t <= today() && p.length, has = ok && wo(t)?.items.some(i => i.sets.length);
     $('#ok', d).disabled = !ok; $('#ok', d).textContent = ok ? `移到 ${longDate(t)}` : !p.length ? '先勾選動作' : t === from ? '請選不同的日期' : '請選今天或之前的日期';
-    $('#mi', d).hidden = !has; if (has) $('#mi', d).textContent = '那天已經有紀錄，會合併在一起，原本的不會被蓋掉。';
+    $('#mi', d).hidden = !has; if (has) $('#mi', d).textContent = '那天已經有紀錄，會加在後面，原本的不會被蓋掉。';
   };
   d.addEventListener('input', upd); upd();
   $('#ok', d).onclick = async () => {
     const t = to.value, p = picks(), old = [from, t].map(x => [x, wo(x) && JSON.parse(JSON.stringify(wo(x)))]);
     const T = DB.workouts[t] ||= { date: t, items: [] }, F = wo(from);
-    for (const i of p) { const e = T.items.find(x => x.ex === i.ex); if (e) e.sets.push(...i.sets); else T.items.push({ ...i }); }
+    for (const i of p) T.items.push({ ...i });
     F.items = F.items.filter(i => !p.includes(i) && (i.sets.length || p.length < src.length));
     for (const w of [T, F]) for (const i of w.items) if (i.ss && w.items.filter(x => x.ss === i.ss).length < 2) delete i.ss;
     d.close(); await saveWo(t); await saveWo(from); goDay(t); // 先寫入新日期再清舊的，中途中斷也不會遺失
@@ -203,37 +221,43 @@ function tickRest() {
 }
 setInterval(tickRest, 1000);
 
-function addItem(id, mate) {
-  const w = DB.workouts[S.date] ||= { date: S.date, items: [] };
-  let it = w.items.find(i => i.ex === id); if (!it) w.items.push(it = { ex: id, sets: [] });
-  const m = mate && mate !== id && w.items.find(i => i.ex === mate);
-  if (m) { // 組成超級組：排到搭檔後面
-    if (it.ss && it.ss !== m.ss) leaveSS(w, it);
-    m.ss ||= 's' + Date.now(); it.ss = m.ss; w.items.splice(w.items.indexOf(it), 1);
-    const g = w.items.filter(i => i.ss === m.ss); w.items.splice(w.items.indexOf(g.at(-1)) + 1, 0, it);
-  }
-  S.drop = false; S.open = m ? mate : id; id = S.open; saveWo(S.date);
+function addItem(id, mate, v) { // mate = 加進哪一筆所在的組合；省略就是新組合
+  const w = DB.workouts[S.date] ||= { date: S.date, items: [] }, m = mate && itOf(mate), it = { id: newId(), ex: id, sets: [], ...(v != null ? { v } : {}) };
+  if (m) { m.ss ||= 's' + newId(); it.ss = m.ss; w.items.splice(w.items.indexOf(ssOf(w, m).at(-1)) + 1, 0, it); }
+  else w.items.push(it);
+  S.drop = false; S.open = m && !m.sets.length ? m.id : it.id; saveWo(S.date);
   if (location.hash !== '#log' && location.hash) location.hash = '#log'; else render();
-  setTimeout(() => $(`[data-ex="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' }), 30);
+  setTimeout(() => $(`[data-ex="${CSS.escape(S.open)}"]`)?.scrollIntoView({ block: 'center' }), 30);
 }
+// 改動當天的動作清單，並提供復原
+function changeItems(msg, fn) {
+  const day = S.date, was = S.open, old = JSON.parse(JSON.stringify(wo(day))); fn(wo(day)); S.drop = false; S.draft = {}; saveWo(day); render();
+  toast(msg, () => { DB.workouts[day] = old; if (S.date === day) S.open = was; S.draft = {}; saveWo(day); render(); });
+}
+const removeItems = (w, list) => { for (const i of list) { if (i.ss) leaveSS(w, i); w.items.splice(w.items.indexOf(i), 1); if (S.open === i.id) S.open = null; } };
+function splitItem(k) { changeItems('已依做法拆開', w => {
+  const it = w.items.find(i => i.id === k), parts = groups(it.sets).reduce((p, g) => { const v = vOf(g[0]), x = p.find(q => q.v === v); if (x) x.sets.push(...g); else p.push({ id: newId(), ex: it.ex, v, sets: [...g] }); return p; }, []);
+  w.items.splice(w.items.indexOf(it), 1, ...parts); S.open = parts.at(-1).id;
+}); }
 function leaveSS(w, it) { const k = it.ss; delete it.ss; const r = w.items.filter(i => i.ss === k); if (r.length === 1) delete r[0].ss; }
 function addSet() {
-  const id = S.open, e = ex(id), it = wo(S.date).items.find(i => i.ex === id), d = draftFor(id);
+  const it = itOf(S.open), id = it.ex, e = ex(id), d = draftFor(it);
   if (!(d.r > 0)) return toast(e.type === 'cardio' ? '先填時間' : '次數要大於 0');
-  const u = pref(id).unit, v = S.drop && it.sets.length ? vOf(it.sets.at(-1)) : curV(id), before = record(id, v), s = { w: d.w || 0, r: d.r, u, t: Date.now() };
+  const u = pref(id).unit, v = S.drop && it.sets.length ? vOf(it.sets.at(-1)) : curV(it), before = record(id, v), s = { w: d.w || 0, r: d.r, u, t: Date.now() };
   const drop = S.drop && it.sets.length; if (drop) s.drop = 1; if (v) s.v = v; it.v = v;
   it.sets.push(s); S.draft = {}; saveWo(S.date);
-  const g = ssOf(wo(S.date), it); if (g.length > 1 && !drop) S.open = g[(g.indexOf(it) + 1) % g.length].ex; // 超級組：記完自動換下一個動作
+  const g = ssOf(wo(S.date), it); if (g.length > 1 && !drop) S.open = g[(g.indexOf(it) + 1) % g.length].id; // 組合裡有多個動作：記完自動換下一個
   render();
   if (before && (lower(e) ? metric(e, s, u) < metric(e, before, u) - 1e-6 : metric(e, s, u) > metric(e, before, u) + 1e-6)) toast(`新紀錄：${v ? v + ' ' : ''}${fmtSet(s, e)}`);
 }
 function optSheet() {
-  const id = S.open, d = sheet(ex(id).name, `${optChips(id, curV(id))}<button class="btn wide" id="ok" style="margin-top:16px">套用到接下來的組</button><p class="mute" style="margin-top:10px">再點一次可以取消選取。已經記好的組，點那一組就能改。</p>`);
+  const it = itOf(S.open), id = it.ex, d = sheet(ex(id).name, `${optChips(id, curV(it))}<button class="btn wide" id="ok" style="margin-top:16px">${it.sets.length ? '套用到接下來的組' : '套用'}</button>${it.sets.length ? '<button class="btn ghost wide" id="nb" style="margin-top:8px">用這個做法另開組合</button>' : ''}<p class="mute" style="margin-top:10px">再點一次可以取消選取。${it.sets.length ? '已經記好的組，點那一組就能改。' : ''}</p>`);
   wireChips(d);
-  $('#ok', d).onclick = () => { wo(S.date).items.find(i => i.ex === id).v = readChips(d); S.draft = {}; saveWo(S.date); d.close(); render(); };
+  $('#ok', d).onclick = () => { it.v = readChips(d); S.draft = {}; saveWo(S.date); d.close(); render(); };
+  if ($('#nb', d)) $('#nb', d).onclick = () => { const v = readChips(d); d.close(); addItem(id, null, v); };
 }
 function editSet(i) {
-  const id = S.open, e = ex(id), it = wo(S.date).items.find(x => x.ex === id), s = it.sets[i], c = e.type === 'cardio';
+  const it = itOf(S.open), id = it.ex, e = ex(id), s = it.sets[i], c = e.type === 'cardio';
   const d = sheet(`${e.name} 第 ${nSets(it.sets.slice(0, i + 1))} 組${s.drop ? '（接續）' : ''}`, `<div class="grid2"><label>${c ? '距離（km）' : `重量（${s.u}）`}<input class="field" id="w" inputmode="decimal" value="${n1(s.w)}"></label><label>${c ? '時間（分）' : '次數'}<input class="field" id="r" inputmode="decimal" value="${n1(s.r)}"></label></div>${OPTS[id] ? optChips(id, vOf(s)) : ''}
     <div class="row" style="margin-top:16px"><button class="btn bad" id="del">刪除</button><button class="btn grow" id="ok">儲存</button></div>`);
   wireChips(d);
@@ -263,7 +287,7 @@ function wireFilters(root, mode) {
 }
 function picker(mate) {
   S.q = ''; if (mate) S.part = '全部';
-  const d = sheet(mate ? `${ex(mate).name} 要和哪個動作輪流？` : '選動作', `${filters()}<div id="exl">${exList('choose')}</div><button class="btn ghost wide" id="new" style="margin-top:14px">新增自訂動作</button>`);
+  const d = sheet(mate ? '加進這個組合的動作' : '新增組合', `${filters()}<div id="exl">${exList('choose')}</div><button class="btn ghost wide" id="new" style="margin-top:14px">新增自訂動作</button>`);
   wireFilters(d, 'choose');
   $('#exl', d).addEventListener('click', e => { const b = e.target.closest('[data-choose]'); if (b) { d.close(); addItem(b.dataset.choose, mate); } });
   $('#new', d).onclick = () => customForm(id => { d.close(); addItem(id, mate); });
@@ -412,7 +436,7 @@ async function importData(file) {
   await mergeData(j); document.querySelectorAll('dialog').forEach(d => d.close()); render(); toast('匯入完成');
 }
 async function mergeData(j) {
-  for (const w of j.workouts) { DB.workouts[w.date] = w; await save('workouts', s => s.put(w)); }
+  for (const w of j.workouts) { DB.workouts[w.date] = norm(w); await save('workouts', s => s.put(w)); }
   for (const x of j.inbody) { DB.inbody = DB.inbody.filter(y => y.id !== x.id).concat(x); await save('inbody', s => s.put(x)); }
   for (const [k, v] of Object.entries(j.photos || {})) if (/^data:image\//.test(v)) { const [h, b] = v.split(','); const blob = new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: h.slice(5, h.indexOf(';')) }); await save('photos', s => s.put(blob, k)); }
   DB.inbody.sort((a, b) => a.date.localeCompare(b.date)); Object.assign(DB.prefs, j.prefs);
@@ -551,18 +575,20 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if ('info' in d) info(d.info);
   else if ('open' in d) { S.open = d.open || null; S.drop = false; render(); }
-  else if ('dropMode' in d) { S.drop = !S.drop; if (!S.drop) { const w = wo(S.date), it = w.items.find(i => i.ex === S.open), g = ssOf(w, it); if (g.length > 1) S.open = g[(g.indexOf(it) + 1) % g.length].ex; } render(); }
+  else if ('dropMode' in d) { S.drop = !S.drop; if (!S.drop) { const w = wo(S.date), it = itOf(S.open), g = ssOf(w, it); if (g.length > 1) S.open = g[(g.indexOf(it) + 1) % g.length].id; } render(); }
   else if ('opts' in d) optSheet();
   else if ('pv' in d) { S.pv = d.pv; render(); }
-  else if ('ss' in d) picker(S.open);
-  else if ('unss' in d) { const w = wo(S.date); leaveSS(w, w.items.find(i => i.ex === S.open)); saveWo(S.date); render(); }
+  else if ('ss' in d) picker(d.ss);
+  else if ('unss' in d) changeItems('已移出組合', w => { const it = itOf(S.open), g = ssOf(w, it), rest = g.filter(x => x !== it); w.items.splice(w.items.indexOf(it), 1); w.items.splice(w.items.indexOf(rest.at(-1)) + 1, 0, it); leaveSS(w, it); });
+  else if ('delEx' in d) { const it = itOf(S.open); changeItems(`已刪除 ${ex(it.ex).name}`, w => removeItems(w, [it])); }
+  else if ('delBlock' in d) { const b = blocks(wo(S.date).items).find(x => x[0].id === d.delBlock); changeItems(b.length > 1 ? '已刪除組合' : `已刪除 ${ex(b[0].ex).name}`, w => removeItems(w, b)); }
+  else if ('split' in d) splitItem(d.split);
   else if ('pick' in d) picker();
   else if ('add' in d) addSet();
   else if ('edit' in d) editSet(+d.edit);
-  else if ('step' in d) { const f = draftFor(S.open), c = ex(S.open).type === 'cardio', st = d.step === 'r' ? 1 : c ? 0.5 : stepOf(S.open); f[d.step] = Math.max(0, Math.round((f[d.step] + st * d.dir) * 100) / 100); $(`[data-in=${d.step}]`).value = n1(f[d.step]); }
+  else if ('step' in d) { const it = itOf(S.open), f = draftFor(it), c = ex(it.ex).type === 'cardio', st = d.step === 'r' ? 1 : c ? 0.5 : stepOf(it.ex); f[d.step] = Math.max(0, Math.round((f[d.step] + st * d.dir) * 100) / 100); $(`[data-in=${d.step}]`).value = n1(f[d.step]); }
   else if ('shift' in d) { const x = toDate(S.date); x.setDate(x.getDate() + +d.shift); goDay(ymd(x)); }
   else if ('move' in d) moveSheet(d.move);
-  else if ('drop' in d) { const w = wo(S.date), it = w.items.find(i => i.ex === S.open); if (it.ss) leaveSS(w, it); w.items = w.items.filter(i => i !== it); S.open = null; saveWo(S.date); render(); }
   else if ('settings' in d) settings();
   else if ('today' in d) { S.date = today(); S.open = null; S.drop = false; render(); }
   else if ('day' in d) { S.day = d.day; render(); }
@@ -572,7 +598,7 @@ document.addEventListener('click', e => {
   else if ('manual' in d) ibForm();
   else if ('ib' in d) ibForm(DB.inbody.find(x => x.id === d.ib));
 });
-document.addEventListener('input', e => { const k = e.target.dataset?.in; if (k) draftFor(S.open)[k] = num(e.target.value) ?? 0; });
+document.addEventListener('input', e => { const k = e.target.dataset?.in; if (k) draftFor(itOf(S.open))[k] = num(e.target.value) ?? 0; });
 document.addEventListener('focusin', e => { if (e.target.dataset?.in) e.target.select(); });
 document.addEventListener('change', e => { if (e.target.id === 'pickday') goDay(e.target.value); });
 document.addEventListener('click', e => { if (e.target.id === 'pickday') try { e.target.showPicker(); } catch { /* 瀏覽器會自己開 */ } });
@@ -581,12 +607,12 @@ document.addEventListener('change', e => { if ('photo' in (e.target.dataset || {
 (async () => {
   try {
     idb = await openDB();
-    for (const w of await tx('workouts', 'readonly', s => s.getAll())) DB.workouts[w.date] = w;
+    for (const w of await tx('workouts', 'readonly', s => s.getAll())) DB.workouts[w.date] = norm(w);
     DB.inbody = (await tx('inbody', 'readonly', s => s.getAll())).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     for (const k of ['prefs', 'custom', 'cfg']) DB[k] = await tx('kv', 'readonly', s => s.get(k)) || DB[k];
   } catch (e) { console.error(e); $('#view').innerHTML = '<div class="card empty"><h2>打不開手機的儲存空間</h2><p class="mute">請不要用無痕模式，然後重新整理。</p></div>'; return; }
   Sync.c = await tx('kv', 'readonly', s => s.get('gh')).catch(() => null) || null;
-  S.open = wo(S.date)?.items.at(-1)?.ex || null;
+  S.open = wo(S.date)?.items.at(-1)?.id || null;
   render();
   navigator.storage?.persist?.();
   Sync.later(3e3);

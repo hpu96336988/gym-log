@@ -72,7 +72,9 @@ button:disabled { opacity: .35; cursor: default; }
 .plate.drop { min-height: 44px; } .plate.drop b { font-size: 18px; }
 .plate b { min-width: 0; } .plate small { flex: none; }
 .entry .row { margin-top: 12px; } .entry .row .btn { margin: 0; padding-inline: 14px; }
-.ss { display: inline-block; font-size: 12px; font-weight: 700; border: 1.5px solid currentColor; border-radius: 5px; padding: 0 6px; margin-bottom: 3px; }
+.block-head { min-height: 32px; margin-bottom: 2px; } .block-head .text { color: var(--mute); }
+.exrow + .exrow { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.block-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 20px; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; } .block-foot .text { margin: 0; padding: 0; }
 
 .optbtn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 0 12px; margin-bottom: 10px; background: var(--card); border-radius: 10px; text-align: left; }
 .optbtn b { margin-left: auto; text-align: right; font-size: 15px; } .optbtn .mute { font-size: 13px; flex: none; } .optbtn svg { width: 18px; height: 18px; flex: none; color: var(--mute); }
