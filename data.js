@@ -99,4 +99,62 @@ const EXERCISES = RAW.trim().split('\n').map(l => {
   const s = t => t.split(';').map(x => x.trim());
   return { id, name, eq: eq.split(','), part, type, prep: s(prep), move: s(move), avoid: s(avoid) };
 });
-if (typeof module !== 'undefined') module.exports = { GYM, PARTS, EXERCISES };
+// 每個動作可選的細項：動作 id: 群組=選項/選項;群組=選項/選項（同一動作內選項名稱不可重複）
+const OPTS = Object.fromEntries(`
+chest-press: 握法=橫握/直握; 單雙邊=雙手/單手
+incline-press: 握法=橫握/直握; 單雙邊=雙手/單手
+decline-press: 握法=橫握/直握; 單雙邊=雙手/單手
+pec-fly: 單雙邊=雙手/單手
+rear-fly: 握法=橫握/直握; 單雙邊=雙手/單手
+cable-fly: 軌跡=高往低/水平/低往高; 單雙邊=雙手/單手
+bb-bench: 握距=寬握/標準握距/窄握
+swiss-bench: 握距=寬握/中握/窄握
+db-incline: 握法=橫握/對握; 椅背=15 度/30 度/45 度
+smith-bench: 角度=平板/上斜/下斜; 握距=寬握/標準握距/窄握
+db-bench: 握法=橫握/對握
+lat-pulldown: 握距=寬握/中握/窄握; 握法=正手/反手/對握; 單雙邊=雙手/單手
+seated-row: 握距=寬握/中握/窄握; 握法=正手/反手/對握; 單雙邊=雙手/單手
+tbar-row: 握距=寬握/中握/窄握; 握法=正手/反手/對握
+assist-pullup: 握距=寬握/中握/窄握; 握法=正手/反手/對握
+assist-dip: 重點=前傾（胸）/直立（三頭）
+pullup: 握距=寬握/中握/窄握; 握法=正手/反手/對握
+straight-pulldown: 握把=直桿/繩索
+cable-row: 握距=寬握/中握/窄握; 握法=正手/反手/對握; 單雙邊=雙手/單手
+landmine-row: 握距=寬握/窄握; 單雙邊=雙手/單手
+back-ext: 重點=下背/臀部
+bb-deadlift: 做法=傳統/相撲/羅馬尼亞; 握法=正手/正反握/勾握
+hex-deadlift: 握把=高把手/低把手
+shoulder-press: 握法=橫握/對握; 單雙邊=雙手/單手
+lateral-machine: 單雙邊=雙手/單手
+cable-lateral: 線的位置=身體前方/身體後方
+face-pull: 握法=正手/對握
+db-shoulder: 握法=橫握/對握
+db-lateral: 姿勢=站姿/坐姿
+landmine-press: 姿勢=站姿/單膝跪姿; 單雙邊=雙手/單手
+triceps-pushdown: 握法=正手/反手/對握
+cable-pushdown: 握把=繩索/直桿/V 桿/單手把
+biceps-machine: 握法=反手/對握/正手; 單雙邊=雙手/單手
+cable-curl: 握把=直桿/W 桿/繩索/單手把
+ez-curl: 握距=寬握/窄握; 握法=反手/正手
+skull-crusher: 握距=中握/窄握
+db-curl: 握法=反手/錘式/旋轉; 姿勢=站姿/坐姿
+leg-ext: 單雙邊=雙腳/單腳
+leg-curl: 姿勢=坐姿/俯臥/站姿; 單雙邊=雙腳/單腳
+leg-press: 站距=寬站/中等站距/窄站; 腳的位置=踩高/踩中間/踩低; 單雙邊=雙腳/單腳
+hack-squat: 站距=寬站/中等站距/窄站; 腳的位置=踩高/踩中間/踩低
+belt-squat: 站距=寬站/中等站距/窄站
+smith-squat: 站距=寬站/中等站距/窄站
+bb-squat: 槓位=高槓/低槓; 站距=寬站/中等站距/窄站
+hip-thrust: 站距=寬站/中等站距/窄站; 單雙邊=雙腳/單腳
+bb-hip-thrust: 站距=寬站/中等站距/窄站; 單雙邊=雙腳/單腳
+hip-abd: 姿勢=坐直/前傾
+kickback: 方向=後踢/側踢
+calf: 姿勢=站姿/坐姿; 腳尖=朝前/朝外/朝內; 單雙邊=雙腳/單腳
+goblet: 站距=寬站/中等站距/窄站
+kb-swing: 單雙邊=雙手/單手
+decline-situp: 做法=正面捲腹/轉體
+hanging-raise: 做法=屈膝/直腿
+`.trim().split('\n').map(l => { const i = l.indexOf(':'); return [l.slice(0, i), l.slice(i + 1).split(';').map(g => { const [n, o] = g.trim().split('='); return [n, o.split('/')]; })]; }));
+// 容易搞混的說法
+const OPT_HELP = { 正手: '掌心朝前或朝下', 反手: '掌心朝自己或朝上', 對握: '兩手掌心相對', 橫握: '握把橫向，掌心朝前或朝下', 直握: '握把直向，兩手掌心相對', 錘式: '掌心相對，像握錘子', 旋轉: '往上時把掌心轉朝上', 正反握: '一手正手、一手反手' };
+if (typeof module !== 'undefined') module.exports = { GYM, PARTS, EXERCISES, OPTS, OPT_HELP };

@@ -54,7 +54,14 @@ const fmtSet = (s, e) => e.type === 'cardio' ? `${n1(s.r)} 分${s.w ? ` · ${n1(
 // 遞減組／休息暫停組：sets 裡帶 drop 的是接在前一筆後面做的，跟前一筆算同一組
 const groups = sets => sets.reduce((g, s) => { if (s.drop && g.length) g.at(-1).push(s); else g.push([s]); return g; }, []);
 const nSets = sets => groups(sets).length;
-const fmtSets = (sets, e, sep = '、') => groups(sets).map(g => g.map(s => fmtSet(s, e)).join(' → ')).join(sep);
+const fmtSets = (sets, e) => groups(sets).reduce((o, g) => { const v = g[0].v || '', t = g.map(s => fmtSet(s, e)).join(' → '); if (o.length && o.at(-1)[0] === v) o.at(-1)[1] += '、' + t; else o.push([v, t]); return o; }, []).map(([v, t]) => (v ? v + '：' : '') + t).join('；');
+// 細項（握距、握法…）：每組記成「寬握・正手」這樣的字串；上次重量與個人紀錄都以相同細項來比
+const vOf = s => s.v || '';
+const curV = id => { const it = wo(S.date)?.items.find(i => i.ex === id); return it?.v ?? vOf(it?.sets.at(-1) || lastBefore(id, S.date)?.sets.at(-1) || {}); };
+const lastSame = (id, d, v) => hist(id).filter(h => h.date < d).map(h => ({ ...h, sets: h.sets.filter(s => vOf(s) === v) })).filter(h => h.sets.length).pop();
+const optChips = (id, v) => { const on = v.split('・'); return OPTS[id].map(([n, o]) => `<h3 style="margin-top:14px">${n}</h3><div class="chips wrap" data-grp>${o.map(x => `<button class="chip" data-opt="${x}" aria-pressed="${on.includes(x)}">${x}</button>`).join('')}</div>`).join('') + (OPTS[id].flatMap(g => g[1]).some(x => OPT_HELP[x]) ? `<p class="mute" style="margin-top:8px">${OPTS[id].flatMap(g => g[1]).filter(x => OPT_HELP[x]).map(x => `${x}：${OPT_HELP[x]}`).join('<br>')}</p>` : ''); };
+const readChips = root => [...root.querySelectorAll('[data-grp] [aria-pressed=true]')].map(b => b.dataset.opt).join('・');
+const wireChips = root => root.querySelectorAll('[data-grp]').forEach(g => g.onclick = e => { const b = e.target.closest('[data-opt]'); if (!b) return; const was = b.getAttribute('aria-pressed') === 'true'; g.querySelectorAll('[data-opt]').forEach(x => x.setAttribute('aria-pressed', x === b && !was)); });
 const dropName = (s, prev, e) => { const x = conv(s.w, s.u, 'kg'), y = conv(prev.w, prev.u, 'kg'); return e.type !== 'cardio' && (lower(e) ? x > y + .01 : x < y - .01) ? '遞減' : '接續'; };
 // 超級組：同一天裡 ss 相同的動作輪流做
 const ssOf = (w, it) => it.ss ? w.items.filter(i => i.ss === it.ss) : [];
@@ -64,11 +71,9 @@ const lower = e => e.type === 'assist';
 const metricName = e => ({ w: '最重', assist: '最少輔助', bw: '單組最多', cardio: '單次最久' })[e.type];
 const metricUnit = e => e.type === 'cardio' ? '分' : e.type === 'bw' ? '下' : pref(e.id).unit;
 const bestOf = (e, sets, u) => sets.length ? sets.reduce((a, b) => { const x = metric(e, a, u), y = metric(e, b, u); return (lower(e) ? y < x - 1e-6 : y > x + 1e-6) || (Math.abs(x - y) < 1e-6 && b.r > a.r) ? b : a; }) : null;
-function record(id) {
-  const e = ex(id), u = pref(id).unit, h = hist(id);
-  if (!h.length) return null;
-  const all = h.flatMap(x => x.sets.map(s => ({ ...s, date: x.date })));
-  return bestOf(e, all, u);
+function record(id, v) { // v 省略 = 不分細項
+  const e = ex(id), u = pref(id).unit;
+  return bestOf(e, hist(id).flatMap(x => x.sets.filter(s => v === undefined || vOf(s) === v).map(s => ({ ...s, date: x.date }))), u);
 }
 
 /* ---------- 共用元件 ---------- */
@@ -125,10 +130,10 @@ for (const t of ['pointerdown', 'pointermove']) document.addEventListener(t, e =
 /* ---------- 訓練 ---------- */
 function draftFor(id) {
   const k = S.date + id + (S.drop ? ':d' : ''); if (S.draft[k]) return S.draft[k];
-  const e = ex(id), u = pref(id).unit, sets = wo(S.date)?.items.find(i => i.ex === id)?.sets || [], g = groups(sets), last = groups(lastBefore(id, S.date)?.sets || []);
+  const e = ex(id), u = pref(id).unit, v = curV(id), sets = wo(S.date)?.items.find(i => i.ex === id)?.sets || [], g = groups(sets.filter(s => vOf(s) === v)), last = groups((lastSame(id, S.date, v) || lastBefore(id, S.date))?.sets || []);
   const use = b => ({ w: b.u === u || e.type === 'cardio' ? b.w : Math.round(conv(b.w, b.u, u) * 2) / 2, r: b.r });
   if (S.drop && sets.length) { // 有上次的遞減就照上次，沒有就先抓前一筆的八成
-    const p = use(sets.at(-1)), ref = last[g.length - 1]?.[g.at(-1).length], st = stepOf(id);
+    const p = use(sets.at(-1)), ref = last[g.length - 1]?.[g.at(-1)?.length], st = stepOf(id);
     return S.draft[k] = ref ? use(ref) : e.type === 'w' ? { w: Math.max(0, Math.min(p.w - st, Math.round(p.w * .8 / st) * st)), r: p.r } : e.type === 'assist' ? { w: p.w + st, r: p.r } : { w: e.type === 'bw' ? 0 : p.w, r: p.r };
   }
   // 今天已經改過重量就沿用今天的，否則照上次同一組
@@ -136,24 +141,24 @@ function draftFor(id) {
   return S.draft[k] = base ? use(base) : { w: { w: 20, assist: 40, bw: 0, cardio: 0 }[e.type], r: e.type === 'cardio' ? 20 : 10 };
 }
 function exCard(it) {
-  const e = ex(it.ex), p = pref(it.ex), last = lastBefore(it.ex, S.date), open = S.open === it.ex, rec = record(it.ex), w0 = wo(S.date), mates = ssOf(w0, it);
+  const e = ex(it.ex), p = pref(it.ex), v = curV(it.ex), last = lastSame(it.ex, S.date, v), open = S.open === it.ex, w0 = wo(S.date), mates = ssOf(w0, it);
   const tag = mates.length > 1 ? `<span class="ss">超級組 ${mates.indexOf(it) + 1}/${mates.length}</span>` : '';
   const cardio = e.type === 'cardio';
   if (!open) return `<div class="card"><button class="ex-head" data-open="${esc(it.ex)}"><span class="grow">${tag}<h2>${esc(e.name)}</h2><span class="mute num">${it.sets.length ? esc(fmtSets(it.sets, e)) : '還沒開始'}</span></span><span class="mute" style="white-space:nowrap">${nSets(it.sets)} 組</span></button></div>`;
-  const d = draftFor(it.ex), G = groups(it.sets), n = G.length, drop = S.drop && n, lastT = Math.max(0, ...(mates.length ? mates : [it]).flatMap(i => i.sets.map(s => s.t || 0)));
-  const isPR = s => rec && rec.date === S.date && rec.t === s.t && hist(it.ex).length > 1;
+  const d = draftFor(it.ex), G = groups(it.sets), n = G.length, nv = groups(it.sets.filter(s => vOf(s) === v)).length, mixed = new Set(it.sets.map(vOf)).size > 1, drop = S.drop && n, lastT = Math.max(0, ...(mates.length ? mates : [it]).flatMap(i => i.sets.map(s => s.t || 0)));
+  const isPR = s => { const r = record(it.ex, vOf(s)); return r.date === S.date && r.t === s.t && !!lastSame(it.ex, S.date, vOf(s)); };
   const step = (k, label, dec) => `<div><label for="in-${k}">${label}</label><div class="step"><button data-step="${k}" data-dir="-1" aria-label="${label}減少">−</button><input id="in-${k}" data-in="${k}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${n1(d[k])}"><button data-step="${k}" data-dir="1" aria-label="${label}增加">+</button></div></div>`;
   const wl = { w: `重量（${p.unit}）`, assist: `輔助重量（${p.unit}）`, bw: `額外加重（${p.unit}）`, cardio: '距離（km，可不填）' }[e.type];
   return `<div class="card" data-ex="${esc(it.ex)}">
     <div class="row between"><button class="ex-head grow" data-open=""><span>${tag}<h2>${esc(e.name)}</h2></span></button><button class="text" data-info="${esc(it.ex)}">要領與筆記</button></div>
     ${p.note ? `<p class="mynote">${esc(p.note)}</p>` : ''}
     <div class="stack">
-      ${G.map((g, gi) => g.map((s, k) => `<button class="plate done ${k ? 'drop' : ''}" data-edit="${it.sets.indexOf(s)}" aria-label="修改第 ${gi + 1} 組${k ? ` 的${dropName(s, g[k - 1], e)}` : ''}"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新紀錄</span>' : ''}<small>${k ? dropName(s, g[k - 1], e) : `第 ${gi + 1} 組`}</small></button>`).join('')).join('')}
-      <div class="entry ${drop ? 'drop' : ''}"><div class="steps">${cardio ? step('r', '時間（分）', 1) + step('w', wl, 1) : step('w', wl, 1) + step('r', '次數')}</div>
+      ${G.map((g, gi) => g.map((s, k) => `<button class="plate done ${k ? 'drop' : ''}" data-edit="${it.sets.indexOf(s)}" aria-label="修改第 ${gi + 1} 組${k ? ` 的${dropName(s, g[k - 1], e)}` : ''}"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新高</span>' : ''}<small>${mixed && !k && s.v ? esc(s.v) + '<br>' : ''}${k ? dropName(s, g[k - 1], e) : `第 ${gi + 1} 組`}</small></button>`).join('')).join('')}
+      <div class="entry ${drop ? 'drop' : ''}">${OPTS[it.ex] ? `<button class="optbtn" data-opts><span class="mute">${OPTS[it.ex].length > 2 ? OPTS[it.ex].slice(0, 2).map(g => g[0]).join('、') + '等' : OPTS[it.ex].map(g => g[0]).join('、')}</span><b>${esc(v) || '選擇'}</b>${ICON.down}</button>` : ''}<div class="steps">${cardio ? step('r', '時間（分）', 1) + step('w', wl, 1) : step('w', wl, 1) + step('r', '次數')}</div>
       <div class="row"><button class="btn grow" data-add>${drop ? `接在第 ${n} 組後面` : `記第 ${n + 1} ${cardio ? '段' : '組'}`}</button>${n && !cardio ? `<button class="btn ghost" style="background:var(--card)" data-drop-mode>${drop ? '換下一組' : '接遞減'}</button>` : ''}</div></div>
-      ${last ? groups(last.sets).slice(n + (drop ? 0 : 1)).map((g, i) => `<div class="plate next"><i></i><b>${esc(g.map(s => fmtSet(s, e)).join(' → '))}</b><small>上次第 ${n + (drop ? 1 : 2) + i} 組</small></div>`).join('') : ''}
+      ${last ? groups(last.sets).slice(nv + (drop ? 0 : 1)).map((g, i) => `<div class="plate next"><i></i><b>${esc(g.map(s => fmtSet(s, e)).join(' → '))}</b><small>上次第 ${nv + (drop ? 1 : 2) + i} 組</small></div>`).join('') : ''}
     </div>
-    <div class="row between" style="margin-top:10px"><span class="mute">${n ? `<span id="rest" data-t="${lastT}"></span>` : last ? `上次 ${md(last.date)}：${nSets(last.sets)} 組` : '第一次做，先抓輕一點'}</span><span class="row" style="gap:18px">${cardio ? '' : mates.length > 1 ? '<button class="text" data-unss>解除超級組</button>' : ''}${cardio ? '' : `<button class="text" data-ss>${mates.length > 1 ? '再加一個' : '組成超級組'}</button>`}${n ? '' : '<button class="text" data-drop>移除</button>'}</span></div></div>`;
+    <div class="row between" style="margin-top:10px"><span class="mute">${n ? `<span id="rest" data-t="${lastT}"></span>` : last ? `上次 ${md(last.date)}：${nSets(last.sets)} 組` : hist(it.ex).some(h => h.date < S.date) ? '這個做法第一次記' : '第一次做，先抓輕一點'}</span><span class="row" style="gap:18px">${cardio ? '' : mates.length > 1 ? '<button class="text" data-unss>解除超級組</button>' : ''}${cardio ? '' : `<button class="text" data-ss>${mates.length > 1 ? '再加一個' : '組成超級組'}</button>`}${n ? '' : '<button class="text" data-drop>移除</button>'}</span></div></div>`;
 }
 function viewLog() {
   const w = wo(S.date), items = w?.items || [], isT = S.date === today();
@@ -215,18 +220,24 @@ function leaveSS(w, it) { const k = it.ss; delete it.ss; const r = w.items.filte
 function addSet() {
   const id = S.open, e = ex(id), it = wo(S.date).items.find(i => i.ex === id), d = draftFor(id);
   if (!(d.r > 0)) return toast(e.type === 'cardio' ? '先填時間' : '次數要大於 0');
-  const u = pref(id).unit, before = record(id), s = { w: d.w || 0, r: d.r, u, t: Date.now() };
-  const drop = S.drop && it.sets.length; if (drop) s.drop = 1;
+  const u = pref(id).unit, v = S.drop && it.sets.length ? vOf(it.sets.at(-1)) : curV(id), before = record(id, v), s = { w: d.w || 0, r: d.r, u, t: Date.now() };
+  const drop = S.drop && it.sets.length; if (drop) s.drop = 1; if (v) s.v = v; it.v = v;
   it.sets.push(s); S.draft = {}; saveWo(S.date);
   const g = ssOf(wo(S.date), it); if (g.length > 1 && !drop) S.open = g[(g.indexOf(it) + 1) % g.length].ex; // 超級組：記完自動換下一個動作
   render();
-  if (before && (lower(e) ? metric(e, s, u) < metric(e, before, u) - 1e-6 : metric(e, s, u) > metric(e, before, u) + 1e-6)) toast(`新紀錄：${fmtSet(s, e)}`);
+  if (before && (lower(e) ? metric(e, s, u) < metric(e, before, u) - 1e-6 : metric(e, s, u) > metric(e, before, u) + 1e-6)) toast(`新紀錄：${v ? v + ' ' : ''}${fmtSet(s, e)}`);
+}
+function optSheet() {
+  const id = S.open, d = sheet(ex(id).name, `${optChips(id, curV(id))}<button class="btn wide" id="ok" style="margin-top:16px">套用到接下來的組</button><p class="mute" style="margin-top:10px">再點一次可以取消選取。已經記好的組，點那一組就能改。</p>`);
+  wireChips(d);
+  $('#ok', d).onclick = () => { wo(S.date).items.find(i => i.ex === id).v = readChips(d); S.draft = {}; saveWo(S.date); d.close(); render(); };
 }
 function editSet(i) {
   const id = S.open, e = ex(id), it = wo(S.date).items.find(x => x.ex === id), s = it.sets[i], c = e.type === 'cardio';
-  const d = sheet(`${e.name} 第 ${nSets(it.sets.slice(0, i + 1))} 組${s.drop ? '（接續）' : ''}`, `<div class="grid2"><label>${c ? '距離（km）' : `重量（${s.u}）`}<input class="field" id="w" inputmode="decimal" value="${n1(s.w)}"></label><label>${c ? '時間（分）' : '次數'}<input class="field" id="r" inputmode="decimal" value="${n1(s.r)}"></label></div>
+  const d = sheet(`${e.name} 第 ${nSets(it.sets.slice(0, i + 1))} 組${s.drop ? '（接續）' : ''}`, `<div class="grid2"><label>${c ? '距離（km）' : `重量（${s.u}）`}<input class="field" id="w" inputmode="decimal" value="${n1(s.w)}"></label><label>${c ? '時間（分）' : '次數'}<input class="field" id="r" inputmode="decimal" value="${n1(s.r)}"></label></div>${OPTS[id] ? optChips(id, vOf(s)) : ''}
     <div class="row" style="margin-top:16px"><button class="btn bad" id="del">刪除</button><button class="btn grow" id="ok">儲存</button></div>`);
-  $('#ok', d).onclick = () => { const w = num($('#w', d).value) ?? 0, r = num($('#r', d).value); if (!(r > 0)) return toast('次數或時間要大於 0'); Object.assign(s, { w, r }); saveWo(S.date); d.close(); render(); };
+  wireChips(d);
+  $('#ok', d).onclick = () => { const w = num($('#w', d).value) ?? 0, r = num($('#r', d).value); if (!(r > 0)) return toast('次數或時間要大於 0'); Object.assign(s, { w, r }); if (OPTS[id]) { const v = readChips(d); for (const x of groups(it.sets).find(g => g.includes(s))) if (v) x.v = v; else delete x.v; if (i === it.sets.length - 1) it.v = v; } S.draft = {}; saveWo(S.date); d.close(); render(); };
   $('#del', d).onclick = () => { const day = S.date, old = it.sets.map(x => ({ ...x })); it.sets.splice(i, 1);
     if (!s.drop && it.sets[i]?.drop) delete it.sets[i].drop; // 刪掉主組時，後面的遞減補上來當主組
     S.draft = {}; S.drop = false; saveWo(day); d.close(); render(); toast('已刪除', () => { it.sets = old; S.draft = {}; saveWo(day); render(); }); };
@@ -281,7 +292,7 @@ function info(id) {
   const d = sheet(e.name, `<p class="mute">${esc(e.part)}${e.eq.length ? `　${esc(e.eq.join('、'))}` : ''}</p>
     <section><h3><label for="nt">我的筆記</label></h3><textarea class="field" id="nt" style="margin-top:6px" placeholder="座椅、握把、手感，想到什麼就寫什麼。訓練時會顯示在這個動作上。">${esc(p.note)}</textarea></section>
     <section>${list('準備姿勢', e.prep)}${list('怎麼做', e.move)}${list('避免', e.avoid)}</section>
-    <section><h3>進步</h3>${rec ? `<p style="margin-top:6px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">${metricName(e)}，${rec.date.replace(/-/g, '/')}</span></p>` : ''}${chart(pts, metricUnit(e))}
+    <section><h3>進步</h3>${rec ? `<p style="margin-top:6px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">${metricName(e)}${rec.v ? `（${esc(rec.v)}）` : ''}，${rec.date.replace(/-/g, '/')}</span></p>` : ''}${chart(pts, metricUnit(e))}
       ${h.slice(-6).reverse().map(x => `<div class="listrow"><span>${md(x.date)}</span><span class="num" style="text-align:right">${esc(fmtSets(x.sets, e))}</span></div>`).join('')}</section>
     ${e.type === 'cardio' ? '' : `<section class="grid2"><label>重量單位<select class="field" id="un"><option ${p.unit === 'kg' ? 'selected' : ''}>kg</option><option ${p.unit === 'lb' ? 'selected' : ''}>lb</option></select></label>
       <label>＋／− 每次增減<select class="field" id="st">${[.5, 1, 1.25, 2, 2.5, 4.5, 5, 7, 10, 15].map(x => `<option ${x === stepOf(id) ? 'selected' : ''}>${x}</option>`).join('')}</select></label></section>`}
@@ -316,12 +327,15 @@ function viewProg() {
   const ids = [...new Set(dates().flatMap(d => wo(d).items.filter(i => i.sets.length).map(i => i.ex)))].map(id => ({ id, h: hist(id) })).sort((a, b) => b.h.at(-1).date.localeCompare(a.h.at(-1).date));
   if (!ids.length) return `<div class="head"><h1>進步</h1></div><div class="card empty"><h2>記錄後就會出現曲線</h2><p class="mute">每個動作的重量變化和個人紀錄都會放在這裡。</p><a href="#log"><button class="btn wide">去記第一組</button></a></div>`;
   if (!ids.some(x => x.id === S.prog)) S.prog = (ids.find(x => x.h.length > 1) || ids[0]).id;
-  const e = ex(S.prog), u = pref(S.prog).unit, h = hist(S.prog), rec = record(S.prog);
+  const e = ex(S.prog), u = pref(S.prog).unit, vs = [...new Set(hist(S.prog).flatMap(x => x.sets.map(vOf)))];
+  if (S.pv !== 'all' && !vs.includes(S.pv?.slice(1))) S.pv = 'all';
+  const v = S.pv === 'all' ? undefined : S.pv.slice(1), rec = record(S.prog, v), h = hist(S.prog).map(x => ({ ...x, sets: x.sets.filter(s => v === undefined || vOf(s) === v) })).filter(x => x.sets.length);
   return `<div class="head"><h1>進步</h1></div>
   <div class="card"><label class="mute" for="ps">動作</label><select class="field" id="ps">${ids.map(x => `<option value="${esc(x.id)}" ${x.id === S.prog ? 'selected' : ''}>${esc(ex(x.id).name)}</option>`).join('')}</select>
-    <p style="margin-top:14px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">個人紀錄，${rec.date.replace(/-/g, '/')}</span></p>
+    ${vs.length > 1 ? `<div class="chips wrap">${[['all', '全部'], ...vs.map(x => ['=' + x, x || '未標註'])].map(([k, n]) => `<button class="chip" data-pv="${esc(k)}" aria-pressed="${S.pv === k}">${esc(n)}</button>`).join('')}</div>` : ''}
+    <p style="margin-top:14px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">個人紀錄${rec.v ? `（${esc(rec.v)}）` : ''}，${rec.date.replace(/-/g, '/')}</span></p>
     <p class="mute" style="margin-top:14px">每次訓練的${metricName(e)}（${metricUnit(e)}）${lower(e) ? '，往下是進步' : ''}</p>${chart(h.map(x => ({ date: x.date, v: metric(e, bestOf(e, x.sets, u), u) })), metricUnit(e))}</div>
-  <div class="card"><h2 style="margin-bottom:6px">個人紀錄</h2>${ids.map(({ id }) => { const r = record(id); return `<button class="listrow" data-info="${esc(id)}"><span>${esc(ex(id).name)}</span><span style="text-align:right"><b class="num">${esc(fmtSet(r, ex(id)))}</b><br><span class="mute">${md(r.date)}</span></span></button>`; }).join('')}</div>`;
+  <div class="card"><h2 style="margin-bottom:6px">個人紀錄</h2>${ids.map(({ id }) => { const r = record(id); return `<button class="listrow" data-info="${esc(id)}"><span>${esc(ex(id).name)}</span><span style="text-align:right"><b class="num">${esc(fmtSet(r, ex(id)))}</b><br><span class="mute">${r.v ? esc(r.v) + '，' : ''}${md(r.date)}</span></span></button>`; }).join('')}</div>`;
 }
 
 /* ---------- InBody ---------- */
@@ -527,7 +541,7 @@ function render() {
   $('#view').innerHTML = t[2]();
   $('#tabs').innerHTML = TABS.map(([k, n]) => `<a href="#${k}" ${k === t[0] ? 'aria-current="page"' : ''}>${ICON[k]}${n}</a>`).join('');
   if (t[0] === 'gym') wireFilters($('#view'), 'info');
-  if (t[0] === 'prog' && $('#ps')) $('#ps').onchange = e => { S.prog = e.target.value; render(); };
+  if (t[0] === 'prog' && $('#ps')) $('#ps').onchange = e => { S.prog = e.target.value; S.pv = 'all'; render(); };
   tickRest();
 }
 addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); S.q = ''; S.part = '全部'; render(); scrollTo(0, 0); });
@@ -538,6 +552,8 @@ document.addEventListener('click', e => {
   if ('info' in d) info(d.info);
   else if ('open' in d) { S.open = d.open || null; S.drop = false; render(); }
   else if ('dropMode' in d) { S.drop = !S.drop; if (!S.drop) { const w = wo(S.date), it = w.items.find(i => i.ex === S.open), g = ssOf(w, it); if (g.length > 1) S.open = g[(g.indexOf(it) + 1) % g.length].ex; } render(); }
+  else if ('opts' in d) optSheet();
+  else if ('pv' in d) { S.pv = d.pv; render(); }
   else if ('ss' in d) picker(S.open);
   else if ('unss' in d) { const w = wo(S.date); leaveSS(w, w.items.find(i => i.ex === S.open)); saveWo(S.date); render(); }
   else if ('pick' in d) picker();
