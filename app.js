@@ -359,11 +359,11 @@ async function mergeData(j) {
   await saveKV('prefs'); await saveKV('custom');
 }
 /* ---------- GitHub 自動備份（private repo） ----------
-   data.json 放紀錄，photos/<id>.jpg 放報告照片。權杖只存在這支手機，不會進備份檔。
+   可以跟其他專案共用一個 repo：只讀寫自己的資料夾 <dir>/data.json 與 <dir>/photos/<id>.jpg。權杖只存在這支手機，不會進備份檔。
    只有「雲端版本＝這支手機上次看到的版本」才會覆蓋，避免新手機的空資料蓋掉舊備份。 */
 const gitSha = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-1', await new Blob([`blob ${blob.size}\0`, blob]).arrayBuffer()))].map(x => x.toString(16).padStart(2, '0')).join('');
 const Sync = {
-  c: null, timer: 0, busy: false, // c = { repo, token, sha, dirty, at, err, photos: [] }
+  c: null, timer: 0, busy: false, // c = { repo, dir, token, sha, dirty, at, err, photos: [] }
   keep() { return tx('kv', 'readwrite', s => this.c ? s.put(this.c, 'gh') : s.delete('gh')).catch(console.error); },
   async api(path, opt = {}) {
     const r = await fetch(`https://api.github.com/repos/${this.c.repo}${path}`, { cache: 'no-store', ...opt, headers: { Authorization: `Bearer ${this.c.token}`, Accept: 'application/vnd.github+json', ...opt.headers } });
@@ -373,10 +373,11 @@ const Sync = {
   say(e) {
     return !e.status ? '連不上網路，有網路時會自動再試' : e.status === 401 ? '權杖失效或過期，請重新產生一組' : e.status === 403 ? '權杖沒有寫入權限，或 GitHub 暫時限制請求' : e.status === 404 ? '找不到這個 repo，或權杖沒有開放它' : e.status === 409 || e.status === 422 ? '雲端有另一份較新的備份，請先按「從 GitHub 還原」' : `GitHub 回應錯誤（${e.status}）`;
   },
-  remoteSha() { return this.api('/contents/data.json').then(r => r.json()).then(j => j.sha, e => { if (e.status === 404) return null; throw e; }); },
+  path(f) { return '/contents/' + (this.c.dir ? this.c.dir + '/' : '') + f; },
+  remoteSha() { return this.api(this.path('data.json')).then(r => r.json()).then(j => j.sha, e => { if (e.status === 404) return null; throw e; }); },
   async put(path, blob, sha) {
     const content = (await b64(blob)).split(',')[1];
-    return (await (await this.api('/contents/' + path, { method: 'PUT', body: JSON.stringify({ message: `backup ${today()}`, content, ...(sha ? { sha } : {}) }) })).json()).content.sha;
+    return (await (await this.api(this.path(path), { method: 'PUT', body: JSON.stringify({ message: `${this.c.dir || 'gym-log'}: backup ${today()}`, content, ...(sha ? { sha } : {}) }) })).json()).content.sha;
   },
   touch() { if (!this.c) return; this.c.dirty = (this.c.dirty || 0) + 1; this.keep(); this.later(15e3); },
   later(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), ms); },
@@ -387,7 +388,7 @@ const Sync = {
     try {
       const cur = await this.remoteSha();
       if (cur && cur === c.pending) c.sha = cur; // 上次其實有傳成功，只是沒收到回應
-      if (cur !== (c.sha || null)) throw Object.assign(new Error('conflict'), { status: 409 });
+      if (cur !== (c.sha || null)) throw Object.assign(new Error('conflict'), { status: 409, conflict: true });
       for (const x of DB.inbody) if (x.photo && !c.photos.includes(x.id)) {
         const p = await tx('photos', 'readonly', s => s.get(x.id));
         if (p) await this.put(`photos/${x.id}.jpg`, p).catch(e => { if (e.status !== 422) throw e; }); // 422 = 已經傳過
@@ -398,15 +399,19 @@ const Sync = {
       c.sha = await this.put('data.json', body, c.sha);
       c.at = Date.now(); c.err = ''; if (c.dirty === mark) c.dirty = 0; else this.later(15e3);
       DB.cfg.backup = c.at; await saveKV('cfg');
-    } catch (e) { console.warn(e); c.err = this.say(e); }
+    } catch (e) {
+      console.warn(e);
+      if ((e.status === 409 || e.status === 422) && !e.conflict) { c.err = 'repo 正在被其他程式更新，稍後會自動再試'; this.later(2e4); } // 不是資料衝突，只是同時有人 commit
+      else c.err = this.say(e);
+    }
     this.busy = false; if (this.c === c) await this.keep(); this.show();
   },
   async restore() {
     const c = this.c, sha = await this.remoteSha(); if (!sha) throw new Error('empty');
-    const raw = { headers: { Accept: 'application/vnd.github.raw+json' } }, j = await (await this.api('/contents/data.json', raw)).json();
+    const raw = { headers: { Accept: 'application/vnd.github.raw+json' } }, j = await (await this.api(this.path('data.json'), raw)).json();
     if (j.app !== 'gym-log' || !Array.isArray(j.workouts) || !Array.isArray(j.inbody)) throw new Error('format');
     for (const x of j.inbody) if (x.photo && /^[\w-]+$/.test(x.id)) {
-      const p = await this.api(`/contents/photos/${x.id}.jpg`, raw).then(r => r.blob()).catch(e => { if (e.status === 404) return null; throw e; });
+      const p = await this.api(this.path(`photos/${x.id}.jpg`), raw).then(r => r.blob()).catch(e => { if (e.status === 404) return null; throw e; });
       if (p) { const b = new Blob([p], { type: 'image/jpeg' }); await save('photos', s => s.put(b, x.id)); if (!c.photos.includes(x.id)) c.photos.push(x.id); }
     }
     await mergeData(j); c.sha = sha; c.err = ''; await this.keep(); this.later(2e3); return j;
@@ -417,17 +422,19 @@ const Sync = {
 addEventListener('online', () => Sync.later(1e3));
 document.addEventListener('visibilitychange', () => { if (document.hidden) Sync.push(); });
 function ghForm() {
-  const def = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/gym-log-data' : '';
+  const def = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/' : '';
   const d = sheet('連接 GitHub 備份', `<p class="mute">需要一個 private repo，和一組只能存取它的權杖（fine-grained token，Contents 設為 Read and write）。權杖只存在這支手機。</p>
     <label class="mute" style="display:block;margin-top:14px">Repo<input class="field" id="gr" value="${esc(def)}" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="帳號/repo 名稱"></label>
+    <label class="mute" style="display:block;margin-top:12px">資料夾<input class="field" id="gd" value="gym-log" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
     <label class="mute" style="display:block;margin-top:12px">權杖<input class="field" id="gt" type="password" autocomplete="off" placeholder="github_pat_…"></label>
     <p class="note bad" id="ge" style="margin-top:14px" hidden></p><button class="btn wide" id="ok" style="margin-top:14px">連接</button>`);
   const err = t => { $('#ge', d).hidden = !t; $('#ge', d).textContent = t; };
   $('#ok', d).onclick = async () => {
-    const repo = $('#gr', d).value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token = $('#gt', d).value.trim();
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) return err('請填 repo 和權杖');
+    const repo = $('#gr', d).value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token = $('#gt', d).value.trim(), dir = $('#gd', d).value.trim().replace(/^\/+|\/+$/g, '');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) return err('請填 repo（帳號/名稱）和權杖');
+    if (!/^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(dir)) return err('資料夾請用英文、數字、- 或 _');
     err(''); $('#ok', d).disabled = true; $('#ok', d).textContent = '檢查中…';
-    Sync.c = { repo, token, sha: null, dirty: 1, at: 0, err: '', photos: [] };
+    Sync.c = { repo, dir, token, sha: null, dirty: 1, at: 0, err: '', photos: [] };
     try {
       if (!(await (await Sync.api('')).json()).private) throw new Error('public');
       const has = await Sync.remoteSha();
@@ -448,7 +455,7 @@ async function settings() {
   const kept = await navigator.storage?.persisted?.().catch(() => false);
   const d = sheet('設定與備份', `<p>紀錄存在這支手機。換手機、清除瀏覽器資料或解除安裝都會消失，記得備份。</p>
     <p class="mute" style="margin:8px 0 16px">${DB.cfg.backup ? `上次備份 ${ymd(new Date(DB.cfg.backup)).replace(/-/g, '/')}` : '還沒備份過'}。${kept ? '系統已允許長期保存。' : '系統尚未允許長期保存，安裝到主畫面後通常就會允許。'}</p>
-    <h3>GitHub 自動備份</h3>${Sync.c ? `<p class="mute">${esc(Sync.c.repo)}</p><p class="note" id="gh-st" style="margin:8px 0"></p>
+    <h3>GitHub 自動備份</h3>${Sync.c ? `<p class="mute">${esc(Sync.c.repo + (Sync.c.dir ? '/' + Sync.c.dir : ''))}</p><p class="note" id="gh-st" style="margin:8px 0"></p>
       <button class="btn wide" id="gp">立即備份</button><div class="row" style="margin-top:8px"><button class="btn ghost grow" id="gg">從 GitHub 還原</button><button class="btn ghost grow" id="gx">中斷連接</button></div>`
       : `<p class="mute" style="margin:4px 0 10px">連接後，記錄完會自動存到你的 private repo。</p><button class="btn wide" id="gc">連接 GitHub</button>`}
     <h3 style="margin:22px 0 8px">手動備份</h3><button class="btn ghost wide" id="ex">下載備份檔</button><label class="btn ghost wide" style="display:grid;place-items:center;margin-top:8px">匯入備份檔<input type="file" accept=".json,application/json" id="im" hidden></label>

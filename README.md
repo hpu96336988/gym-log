@@ -20,4 +20,4 @@
 紀錄存在手機的瀏覽器裡，這個 repo 內沒有個人資料。備份檔（`gym-log-*.json`）不要 commit。
 
 ## GitHub 自動備份
-在 app 設定頁連接另一個 **private** repo（例如 `gym-log-data`）。使用 fine-grained token，只授權該 repo 的 Contents: Read and write。
+在 app 設定頁連接另一個 **private** repo。可以和其他專案共用，這個 app 只讀寫自己的資料夾（預設 `gym-log/`）。使用 fine-grained token，只授權該 repo 的 Contents: Read and write。
