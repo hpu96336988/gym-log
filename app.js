@@ -14,7 +14,7 @@ const ICON = {
   log: svg('<path d="M3 9v6M6.5 6v12M17.5 6v12M21 9v6M6.5 12h11"/>'), cal: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   prog: svg('<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>'), body: svg('<circle cx="12" cy="5" r="2.5"/><path d="M5 10h14M12 10v5M9 21l3-6 3 6"/>'),
   gym: svg('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 9h14M5 15h14M12 6v.01M12 12v.01M12 18v.01"/>'), gear: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
-  x: svg('<path d="M6 6l12 12M18 6L6 18"/>'), prev: svg('<path d="M15 5l-7 7 7 7"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'),
+  x: svg('<path d="M6 6l12 12M18 6L6 18"/>'), prev: svg('<path d="M15 5l-7 7 7 7"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'), down: svg('<path d="M6 9l6 6 6-6"/>'),
 };
 
 /* ---------- 資料 ---------- */
@@ -159,13 +159,37 @@ function viewLog() {
   const w = wo(S.date), items = w?.items || [], isT = S.date === today();
   const parts = [...new Set(items.filter(i => i.sets.length).map(i => ex(i.ex).part))], n = items.reduce((a, i) => a + nSets(i.sets), 0);
   const bk = DB.cfg.backup, stale = dates().length >= 5 && (!bk || (Date.now() - bk) > 30 * 864e5);
-  return `<div class="head"><div><h1>${longDate(S.date)}</h1><p class="mute">${n ? `${parts.join('、')}，共 ${n} 組` : isT ? '今天還沒開始' : '這天沒有紀錄'}</p></div>
-    <button class="icon" data-settings aria-label="設定與備份">${ICON.gear}</button></div>
-  ${isT ? '' : `<button class="btn ghost wide" data-today style="margin-bottom:12px;background:var(--card)">正在編輯過去的日期，回到今天</button>`}
+  return `<div class="head"><div class="grow"><div class="datepick"><h1>${longDate(S.date)}</h1>${ICON.down}<input type="date" id="pickday" value="${S.date}" max="${today()}" aria-label="選擇記錄日期"></div><p class="mute">${n ? `${parts.join('、')}，共 ${n} 組` : isT ? '今天還沒開始' : '這天沒有紀錄'}</p></div>
+    <div class="row" style="gap:6px"><button class="icon" data-shift="-1" aria-label="前一天">${ICON.prev}</button><button class="icon" data-shift="1" aria-label="後一天" ${isT ? 'disabled' : ''}>${ICON.next}</button><button class="icon" data-settings aria-label="設定與備份">${ICON.gear}</button></div></div>
+  ${isT ? '' : `<button class="btn ghost wide" data-today style="margin-bottom:12px;background:var(--card)">回到今天</button>`}
   ${stale && isT ? `<div class="note row between" style="background:var(--card)"><span>${bk ? '超過 30 天沒備份了' : '還沒備份過紀錄'}</span><button class="text" data-settings>去備份</button></div>` : ''}
   ${items.map(exCard).join('')}
-  ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>加動作</button>`
+  ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>加動作</button>${n ? `<button class="btn ghost wide" style="margin-top:8px;background:transparent" data-move="${S.date}">日期記錯了？移到別天</button>` : ''}`
     : `<div class="card empty"><h2>要練哪一台？</h2><p class="mute">做過的會排在最前面，並帶出上次的重量。</p><button class="btn wide" data-pick>選第一個動作</button></div>`}`;
+}
+function goDay(d) { if (!d || d > today()) return; S.date = S.day = d; S.month = d.slice(0, 7); S.open = null; S.drop = false; S.draft = {}; render(); }
+// 把某天的紀錄（全部或勾選的動作）移到另一天；目標日已有同一個動作就接在後面
+function moveSheet(from) {
+  const src = wo(from).items.filter(i => i.sets.length), y = toDate(from); y.setDate(y.getDate() - 1);
+  const d = sheet('移到別天', `<label class="mute">從 ${longDate(from)} 移到<input class="field" type="date" id="to" value="${ymd(y)}" max="${today()}" style="margin-top:4px"></label>
+    <fieldset class="picks"><legend class="mute">要移動的動作</legend>${src.map((i, k) => `<label><input type="checkbox" value="${k}" checked><span class="grow">${esc(ex(i.ex).name)}</span><span class="mute">${nSets(i.sets)} 組</span></label>`).join('')}</fieldset>
+    <p class="note" id="mi" hidden></p><button class="btn wide" id="ok"></button>`);
+  const to = $('#to', d), picks = () => [...d.querySelectorAll('.picks input:checked')].map(c => src[+c.value]);
+  const upd = () => {
+    const t = to.value, p = picks(), ok = t && t !== from && t <= today() && p.length, has = ok && wo(t)?.items.some(i => i.sets.length);
+    $('#ok', d).disabled = !ok; $('#ok', d).textContent = ok ? `移到 ${longDate(t)}` : !p.length ? '先勾選動作' : t === from ? '請選不同的日期' : '請選今天或之前的日期';
+    $('#mi', d).hidden = !has; if (has) $('#mi', d).textContent = '那天已經有紀錄，會合併在一起，原本的不會被蓋掉。';
+  };
+  d.addEventListener('input', upd); upd();
+  $('#ok', d).onclick = async () => {
+    const t = to.value, p = picks(), old = [from, t].map(x => [x, wo(x) && JSON.parse(JSON.stringify(wo(x)))]);
+    const T = DB.workouts[t] ||= { date: t, items: [] }, F = wo(from);
+    for (const i of p) { const e = T.items.find(x => x.ex === i.ex); if (e) e.sets.push(...i.sets); else T.items.push({ ...i }); }
+    F.items = F.items.filter(i => !p.includes(i) && (i.sets.length || p.length < src.length));
+    for (const w of [T, F]) for (const i of w.items) if (i.ss && w.items.filter(x => x.ss === i.ss).length < 2) delete i.ss;
+    d.close(); await saveWo(t); await saveWo(from); goDay(t); // 先寫入新日期再清舊的，中途中斷也不會遺失
+    toast(`已移到 ${md(t)}`, async () => { for (const [x, w] of old) { if (w) DB.workouts[x] = w; else DB.workouts[x] = { date: x, items: [] }; await saveWo(x); } goDay(from); });
+  };
 }
 function tickRest() {
   const r = $('#rest'); if (!r) return;
@@ -281,7 +305,7 @@ function viewCal() {
     <div class="row"><button class="icon" data-mon="-1" aria-label="上個月">${ICON.prev}</button><button class="icon" data-mon="1" aria-label="下個月">${ICON.next}</button></div></div>
   <div class="card"><div class="cal">${[...WEEK].map(w => `<span>${w}</span>`).join('')}${'<div></div>'.repeat(first)}
     ${ds.map(d => { const p = partsOf(d), b = DB.inbody.some(x => x.date === d); return `<button class="day ${p.length ? 'has' : ''} ${d === today() ? 'today' : ''}" data-day="${d}" aria-pressed="${d === S.day}" aria-label="${longDate(d)} ${p.join('、')}${b ? ' InBody' : ''}">${+d.slice(8)}<em>${p.slice(0, 4).map(x => SHORT[x] || x).join('')}</em>${b ? '<em>InBody</em>' : ''}</button>`; }).join('')}</div></div>
-  <div class="card"><div class="row between"><h2>${longDate(S.day)}</h2>${S.day <= today() ? `<button class="text" data-goto="${S.day}">${items.length ? '編輯' : '補記這天'}</button>` : ''}</div>
+  <div class="card"><div class="row between"><h2>${longDate(S.day)}</h2>${S.day <= today() ? `<span class="row" style="gap:20px">${items.length ? `<button class="text" data-move="${S.day}">改日期</button>` : ''}<button class="text" data-goto="${S.day}">${items.length ? '編輯' : '補記這天'}</button></span>` : ''}</div>
     ${items.map(i => `<button class="listrow" data-info="${esc(i.ex)}"><span>${esc(ex(i.ex).name)}</span><span class="num mute" style="text-align:right">${esc(fmtSets(i.sets, ex(i.ex)))}</span></button>`).join('')}
     ${ib.map(x => `<div class="listrow"><span>InBody</span><span class="num mute">${n1(x.weight)} kg，體脂 ${x.pbf ? n1(x.pbf) + '%' : '未填'}</span></div>`).join('')}
     ${items.length || ib.length ? '' : '<p class="mute">沒有紀錄</p>'}</div>`;
@@ -520,6 +544,8 @@ document.addEventListener('click', e => {
   else if ('add' in d) addSet();
   else if ('edit' in d) editSet(+d.edit);
   else if ('step' in d) { const f = draftFor(S.open), c = ex(S.open).type === 'cardio', st = d.step === 'r' ? 1 : c ? 0.5 : stepOf(S.open); f[d.step] = Math.max(0, Math.round((f[d.step] + st * d.dir) * 100) / 100); $(`[data-in=${d.step}]`).value = n1(f[d.step]); }
+  else if ('shift' in d) { const x = toDate(S.date); x.setDate(x.getDate() + +d.shift); goDay(ymd(x)); }
+  else if ('move' in d) moveSheet(d.move);
   else if ('drop' in d) { const w = wo(S.date), it = w.items.find(i => i.ex === S.open); if (it.ss) leaveSS(w, it); w.items = w.items.filter(i => i !== it); S.open = null; saveWo(S.date); render(); }
   else if ('settings' in d) settings();
   else if ('today' in d) { S.date = today(); S.open = null; S.drop = false; render(); }
@@ -532,6 +558,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => { const k = e.target.dataset?.in; if (k) draftFor(S.open)[k] = num(e.target.value) ?? 0; });
 document.addEventListener('focusin', e => { if (e.target.dataset?.in) e.target.select(); });
+document.addEventListener('change', e => { if (e.target.id === 'pickday') goDay(e.target.value); });
+document.addEventListener('click', e => { if (e.target.id === 'pickday') try { e.target.showPicker(); } catch { /* 瀏覽器會自己開 */ } });
 document.addEventListener('change', e => { if ('photo' in (e.target.dataset || {}) && e.target.files[0]) { onPhoto(e.target.files[0]); e.target.value = ''; } });
 
 (async () => {
