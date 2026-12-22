@@ -12,8 +12,9 @@
 |---|---|
 | `data.js` | 器械清單與動作要領（要改要領就改這裡） |
 | `app.js` / `app.css` | 介面與資料存取（IndexedDB） |
-| `inbody.js` | InBody 照片辨識與數值驗算 |
+| `inbody.js` | InBody 270 照片辨識：版面對齊、字模比對、數值驗算 |
+| `inbody270.png` | 對齊用的版面參考圖（只有固定印刷文字，數值與個資已塗掉） |
+| `digits270.png` | 報告字型的 0–9 字模 |
 | `sw.js` | 離線快取。**改任何檔案後要把 `V` 的版本號 +1** |
-| `vendor/` | Tesseract.js 與英數辨識模型（Apache-2.0） |
 
 紀錄只存在手機的瀏覽器裡，repo 內沒有個人資料。備份檔（`gym-log-*.json`）不要 commit。

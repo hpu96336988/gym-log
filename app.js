@@ -322,11 +322,11 @@ async function ibForm(rec, blob, read) {
     if (!d.isConnected) return;
     for (const k of ['date', ...IBF.map(i => i[0])]) if (x[k] && !touched.has(k) && (k !== 'date' || x.date <= today()) && (k !== 'smm' || x.smmSure)) el(k).value = x[k];
     const miss = ['weight', 'smm', 'pbf', 'fat'].filter(k => !el(k).value).map(k => IBF.find(i => i[0] === k)[1]);
-    if (!x.weight) say('這張讀不出來。把報告攤平、拍滿畫面、避開反光再試一次，或直接在下面輸入。', 'bad');
+    if (!x.weight) say(x.align < .6 ? '找不到 InBody 270 的報告版面。把整張報告拍進畫面、盡量拍正再試一次，或直接在下面輸入。' : '報告找到了，但數字不夠清楚。避開反光和陰影再拍一次，或直接在下面輸入。', 'bad');
     else if (miss.length) say(`${miss.join('、')}沒把握，請對照照片補上${x.ok ? '，其餘已驗算通過' : '，其他數字也核對一下'}。`, 'bad');
-    else if (x.ok) say(`數字互相驗算通過${x.date ? '' : '，但日期沒讀到，請確認日期'}。骨骼肌重是依版面位置判斷，存檔前瞄一眼照片。`, 'good');
+    else if (x.ok) say(`數字互相驗算通過${x.date ? '' : '，但日期沒讀到，請確認日期'}。骨骼肌重沒有算式可以驗，存檔前瞄一眼照片。`, 'good');
     else say('讀到了，但沒有足夠數字可以驗算，請逐項核對。');
-  } catch (err) { console.error(err); if (d.isConnected) say('辨識模組載入失敗。第一次使用需要網路下載（約 7 MB），也可以直接輸入。', 'bad'); }
+  } catch (err) { console.error(err); if (d.isConnected) say('辨識時出了問題，請直接在下面輸入。', 'bad'); }
   busy = false;
 }
 async function onPhoto(file) {
@@ -411,5 +411,5 @@ document.addEventListener('change', e => { if ('photo' in (e.target.dataset || {
   S.open = wo(S.date)?.items.at(-1)?.ex || null;
   render();
   navigator.storage?.persist?.();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') { await navigator.serviceWorker.register('sw.js'); (await navigator.serviceWorker.ready).active.postMessage('warm'); }
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
 })();
