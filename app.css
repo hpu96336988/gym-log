@@ -58,6 +58,12 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .step input { width: 100%; min-width: 0; border: 0; background: none; text-align: center; font: 700 clamp(22px, 6.6vw, 28px)/1 var(--num); padding: 0; border-radius: 6px; }
 .entry .btn { margin-top: 12px; }
 
+.plate.drop, .entry.drop { margin-left: 22px; width: calc(100% - 22px); }
+.plate.drop { min-height: 44px; } .plate.drop b { font-size: 18px; }
+.plate b { min-width: 0; } .plate small { flex: none; }
+.entry .row { margin-top: 12px; } .entry .row .btn { margin: 0; padding-inline: 14px; }
+.ss { display: inline-block; font-size: 12px; font-weight: 700; border: 1.5px solid currentColor; border-radius: 5px; padding: 0 6px; margin-bottom: 3px; }
+
 /* 日曆 */
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .cal span { text-align: center; font-size: 12px; color: var(--mute); padding-bottom: 2px; }
