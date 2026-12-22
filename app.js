@@ -154,7 +154,7 @@ function viewLog() {
   ${stale && isT ? `<div class="note row between" style="background:var(--card)"><span>${bk ? '超過 30 天沒備份了' : '還沒備份過紀錄'}</span><button class="text" data-settings>去備份</button></div>` : ''}
   ${items.map(exCard).join('')}
   ${items.length ? `<button class="btn ${S.open ? 'ghost' : ''} wide" data-pick ${S.open ? 'style="background:var(--card)"' : ''}>加動作</button>`
-    : `<div class="card empty"><h2>要練哪一台？</h2><p class="mute">文心南廠的器械都在清單裡，做過的會排在最前面，並帶出上次的重量。</p><button class="btn wide" data-pick>選第一個動作</button></div>`}`;
+    : `<div class="card empty"><h2>要練哪一台？</h2><p class="mute">做過的會排在最前面，並帶出上次的重量。</p><button class="btn wide" data-pick>選第一個動作</button></div>`}`;
 }
 function tickRest() {
   const r = $('#rest'); if (!r) return;
@@ -223,9 +223,9 @@ function customForm(done) {
   };
 }
 function viewGym() {
-  return `<div class="head"><div><h1>器械與要領</h1><p class="mute">${GYM.name}</p></div></div><div class="card">${filters()}<div id="exl">${exList('info')}</div>
+  return `<div class="head"><div><h1>器械與要領</h1></div></div><div class="card">${filters()}<div id="exl">${exList('info')}</div>
     <button class="btn ghost wide" data-custom style="margin-top:14px">新增自訂動作</button></div>
-    <p class="mute" style="padding:0 4px">器械清單整理自健身遊牧的場館頁（2026-12），現場有出入時用自訂動作補上。要領是一般原則，不舒服就停，或請現場人員協助。</p>`;
+    <p class="mute" style="padding:0 4px">清單裡沒有的器械可以自己新增。要領是一般原則，不舒服就停，或請現場人員協助。</p>`;
 }
 function info(id) {
   const e = ex(id), p = pref(id), rec = record(id), h = hist(id);
