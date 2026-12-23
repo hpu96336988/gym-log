@@ -147,3 +147,10 @@ textarea.field { min-height: 84px; resize: vertical; display: block; }
 [hidden] { display: none !important; }
 td .text { min-width: 44px; }
 .listrow > span:first-child { flex: none; max-width: 48%; }
+.stack { grid-template-columns: minmax(0, 1fr); }
+.plate.next b { white-space: normal; line-height: 1.35; font-size: 16px; } .plate.next { padding-block: 8px; }
+.lastref { font-size: 14px; color: var(--mute); margin: 0 0 10px; } .lastref b { color: var(--ink); font-family: var(--num); font-variant-numeric: tabular-nums; }
+#toast { pointer-events: none; } #toast .act { pointer-events: auto; }
+.photobtn { display: block; width: 100%; position: relative; margin-bottom: 12px; } .photobtn .photo { margin: 0; }
+.photobtn span { position: absolute; right: 8px; bottom: 8px; background: rgb(10 14 17 / .75); color: #fff; font-size: 13px; padding: 4px 10px; border-radius: 8px; }
+.zoom { overflow: auto; height: calc(92dvh - 100px); } .zoom img { width: 250%; max-width: none; display: block; }

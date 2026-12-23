@@ -81,7 +81,10 @@ const metric = (e, s, u) => e.type === 'w' || e.type === 'assist' ? conv(s.w, s.
 const lower = e => e.type === 'assist';
 const metricName = e => ({ w: '最重', assist: '最少輔助', bw: '單組最多', cardio: '單次最久', time: '撐最久' })[e.type];
 const metricUnit = e => e.type === 'cardio' ? '分' : e.type === 'time' ? '秒' : e.type === 'bw' ? '下' : pref(e.id).unit;
-const bestOf = (e, sets, u) => sets.length ? sets.reduce((a, b) => { const x = metric(e, a, u), y = metric(e, b, u); return (lower(e) ? y < x - 1e-6 : y > x + 1e-6) || (Math.abs(x - y) < 1e-6 && b.r > a.r) ? b : a; }) : null;
+const second = (e, s, u) => e.type === 'w' || e.type === 'assist' ? s.r : e.type === 'cardio' ? s.w : conv(s.w, s.u, u);
+const better = (e, b, a, u) => { const x = metric(e, a, u), y = metric(e, b, u); return Math.abs(x - y) > 1e-6 ? (lower(e) ? y < x : y > x) : second(e, b, u) > second(e, a, u) + 1e-6; }; // b 比 a 好？
+const unitN = e => e.type === 'cardio' ? '段' : '組';
+const bestOf = (e, sets, u) => sets.length ? sets.reduce((a, b) => better(e, b, a, u) ? b : a) : null;
 function record(id, v) { // v 省略 = 不分細項
   const e = ex(id), u = pref(id).unit;
   return bestOf(e, hist(id).flatMap(x => x.sets.filter(s => v === undefined || vOf(s) === v).map(s => ({ ...s, date: x.date }))), u);
@@ -91,7 +94,7 @@ function record(id, v) { // v 省略 = 不分細項
 let toastT;
 function toast(msg, undo) {
   clearTimeout(toastT);
-  $('#toast').innerHTML = `<div><span>${esc(msg)}</span>${undo ? '<button>復原</button>' : ''}</div>`;
+  $('#toast').innerHTML = `<div class="${undo ? 'act' : ''}"><span>${esc(msg)}</span>${undo ? '<button>復原</button>' : ''}</div>`;
   const tp = $('#toast'); if (tp.showPopover) { try { tp.hidePopover(); } catch { /* 還沒顯示 */ } tp.showPopover(); } // 疊到最上層，面板開著也看得到
   if (undo) { let done = false; const go = () => { if (done) return; done = true; const box = $('#toast div'); box.style.opacity = 0; clearTimeout(toastT); toastT = setTimeout(() => box.remove(), 400); undo(); }; // 留 0.4 秒擋住隨後的 click，才不會穿透點到底下的按鈕
     const b = $('#toast button'); b.onclick = go; b.onpointerup = go; } // 剛滑完馬上點時瀏覽器可能不發 click，所以放開就算
@@ -163,21 +166,22 @@ const xBtn = (it, e) => `<button class="xbtn" data-del-ex="${esc(it.id)}" aria-l
 function exCard(it) {
   const e = ex(it.ex), p = pref(it.ex), v = curV(it), last = lastSame(it.ex, S.date, v), open = S.open === it.id, mates = ssOf(wo(S.date), it), multi = mates.length > 1;
   const cardio = e.type === 'cardio';
-  if (!open) return `<div class="exrow" data-swipe="ex:${esc(it.id)}"><div class="row"><button class="ex-head grow" data-open="${esc(it.id)}"><span class="grow"><h2>${esc(e.name)}</h2><span class="mute num">${it.sets.length ? esc(fmtSets(it.sets, e)) : v ? esc(v) + '，還沒開始' : '還沒開始'}</span></span><span class="mute" style="white-space:nowrap">${nSets(it.sets)} 組</span></button>${xBtn(it, e)}</div></div>`;
+  if (!open) return `<div class="exrow" data-swipe="ex:${esc(it.id)}"><div class="row"><button class="ex-head grow" data-open="${esc(it.id)}"><span class="grow"><h2>${esc(e.name)}</h2><span class="mute num">${it.sets.length ? esc(fmtSets(it.sets, e)) : v ? esc(v) + '，還沒開始' : '還沒開始'}</span></span><span class="mute" style="white-space:nowrap">${nSets(it.sets)} ${unitN(e)}</span></button>${xBtn(it, e)}</div></div>`;
   const d = draftFor(it), G = groups(it.sets), n = G.length, nv = groups(sameV(it, v)).length, mixed = new Set(it.sets.map(vOf)).size > 1, drop = S.drop && n, lastT = Math.max(0, ...(mates.length ? mates : [it]).flatMap(i => i.sets.map(s => s.t || 0)));
   const isPR = s => { const r = record(it.ex, vOf(s)); return r.date === S.date && r.t === s.t && !!lastSame(it.ex, S.date, vOf(s)); };
-  const step = (k, label, dec) => `<div><label for="in-${k}">${label}</label><div class="step"><button data-step="${k}" data-dir="-1" aria-label="${label}減少">−</button><input id="in-${k}" data-in="${k}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${n1(d[k])}"><button data-step="${k}" data-dir="1" aria-label="${label}增加">+</button></div></div>`;
+  const step = (k, label, dec) => `<div><label for="in-${k}">${label}</label><div class="step"><button data-step="${k}" data-dir="-1" aria-label="${label}減少">−</button><input id="in-${k}" data-in="${k}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${d[k] == null ? '' : n1(d[k])}"><button data-step="${k}" data-dir="1" aria-label="${label}增加">+</button></div></div>`;
+  const LG = groups(last?.sets || []), ref = drop ? LG[nv - 1]?.slice(groups(sameV(it, v)).at(-1)?.length) : LG[nv];
   const wl = { w: `重量（${p.unit}）`, assist: `輔助重量（${p.unit}）`, bw: `額外加重（${p.unit}）`, time: `額外加重（${p.unit}）`, cardio: '距離（km，可不填）' }[e.type];
   return `<div class="exrow" data-ex="${esc(it.id)}">
     <div class="row" data-swipe="ex:${esc(it.id)}"><button class="ex-head grow" data-open=""><h2>${esc(e.name)}</h2></button><button class="text" data-info="${esc(it.ex)}">要領</button>${xBtn(it, e)}</div>
     ${p.note ? `<p class="mynote">${esc(p.note)}</p>` : ''}
     <div class="stack">
-      ${G.map((g, gi) => g.map((s, k) => `<button class="plate done ${k ? 'drop' : ''}" data-edit="${it.sets.indexOf(s)}" data-swipe="set:${it.sets.indexOf(s)}" aria-label="修改第 ${gi + 1} 組${k ? ` 的${dropName(s, g[k - 1], e)}` : ''}"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新高</span>' : ''}<small>${mixed && !k && s.v ? esc(s.v) + '<br>' : ''}${k ? dropName(s, g[k - 1], e) : `第 ${gi + 1} 組`}</small></button>`).join('')).join('')}
-      <div class="entry ${drop ? 'drop' : ''}">${OPTS[it.ex] ? `<button class="optbtn" data-opts><span class="mute">${OPTS[it.ex].length > 2 ? OPTS[it.ex].slice(0, 2).map(g => g[0]).join('、') + '等' : OPTS[it.ex].map(g => g[0]).join('、')}</span><b>${esc(v) || '選擇'}</b>${ICON.down}</button>` : ''}<div class="steps">${cardio ? step('r', '時間（分）', 1) + step('w', wl, 1) : step('w', wl, 1) + step('r', e.type === 'time' ? '秒數' : '次數')}</div>
-      <div class="row"><button class="btn grow" data-add>${drop ? `接在第 ${n} 組後面` : `記第 ${n + 1} ${cardio ? '段' : '組'}`}</button>${n && !cardio ? `<button class="btn ghost" style="background:var(--card)" data-drop-mode>${drop ? '換下一組' : '接遞減'}</button>` : ''}</div></div>
-      ${last ? groups(last.sets).slice(nv + (drop ? 0 : 1)).map((g, i) => `<div class="plate next"><i></i><b>${esc(g.map(s => fmtSet(s, e)).join(' → '))}</b><small>上次第 ${nv + (drop ? 1 : 2) + i} 組</small></div>`).join('') : ''}
+      ${G.map((g, gi) => g.map((s, k) => `<button class="plate done ${k ? 'drop' : ''}" data-edit="${it.sets.indexOf(s)}" data-swipe="set:${it.sets.indexOf(s)}" aria-label="修改第 ${gi + 1} 組${k ? ` 的${dropName(s, g[k - 1], e)}` : ''}"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新高</span>' : ''}<small>${mixed && !k && s.v ? esc(s.v) + '<br>' : ''}${k ? dropName(s, g[k - 1], e) : `第 ${gi + 1} ${unitN(e)}`}</small></button>`).join('')).join('')}
+      <div class="entry ${drop ? 'drop' : ''}">${OPTS[it.ex] ? `<button class="optbtn" data-opts><span class="mute">${OPTS[it.ex].length > 2 ? OPTS[it.ex].slice(0, 2).map(g => g[0]).join('、') + '等' : OPTS[it.ex].map(g => g[0]).join('、')}</span><b>${esc(v) || '選擇'}</b>${ICON.down}</button>` : ''}${ref?.length ? `<p class="lastref">上次${drop ? '接著做' : `第 ${nv + 1} ${unitN(e)}`}　<b>${esc(ref.map(s => fmtSet(s, e)).join(' → '))}</b></p>` : ''}<div class="steps">${cardio ? step('r', '時間（分）', 1) + step('w', wl, 1) : step('w', wl, 1) + step('r', e.type === 'time' ? '秒數' : '次數')}</div>
+      <div class="row"><button class="btn grow" data-add>${drop ? `接在第 ${n} 組後面` : `記第 ${n + 1} ${unitN(e)}`}</button>${n && !cardio && e.type !== 'time' ? `<button class="btn ghost" style="background:var(--card)" data-drop-mode>${drop ? '換下一組' : '接遞減'}</button>` : ''}</div></div>
+      ${last ? groups(last.sets).slice(nv + (drop ? 0 : 1)).map((g, i) => `<div class="plate next"><i></i><b>${esc(g.map(s => fmtSet(s, e)).join(' → '))}</b><small>上次第 ${nv + (drop ? 1 : 2) + i} ${unitN(e)}</small></div>`).join('') : ''}
     </div>
-    <div class="row between" style="margin-top:10px"><span class="mute">${n ? `<span id="rest" data-t="${lastT}"></span>` : last ? `上次 ${md(last.date)}：${nSets(last.sets)} 組` : hist(it.ex).some(h => h.date < S.date) ? '這個做法第一次記' : '第一次做，先抓輕一點'}</span>${multi ? `<span class="row"><button class="text" data-unss>移出組合</button></span>` : ''}</div></div>`;
+    <div class="row between" style="margin-top:10px"><span class="mute">${n && S.date === today() ? `<span id="rest" data-t="${lastT}"></span>` : n ? '' : last ? `上次 ${md(last.date)}：${nSets(last.sets)} ${unitN(e)}` : hist(it.ex).some(h => h.date < S.date) ? '這個做法第一次記' : e.type === 'w' ? '第一次做，先抓輕一點' : '第一次記'}</span>${multi ? `<span class="row"><button class="text" data-unss>移出組合</button></span>` : ''}</div></div>`;
 }
 function blockCard(b, i) {
   const has = b.some(x => S.open === x.id), split = b.length === 1 && new Set(b[0].sets.map(vOf)).size > 1;
@@ -217,8 +221,8 @@ function moveSheet(from) {
     for (const i of p) T.items.push({ ...i });
     F.items = F.items.filter(i => !p.includes(i) && (i.sets.length || p.length < src.length));
     for (const w of [T, F]) for (const i of w.items) if (i.ss && w.items.filter(x => x.ss === i.ss).length < 2) delete i.ss;
-    d.close(); await saveWo(t); await saveWo(from); goDay(t); // 先寫入新日期再清舊的，中途中斷也不會遺失
-    toast(`已移到 ${md(t)}`, async () => { for (const [x, w] of old) { if (w) DB.workouts[x] = w; else DB.workouts[x] = { date: x, items: [] }; await saveWo(x); } goDay(from); });
+    const after = [from, t].map(x => clone(wo(x))); d.close(); await saveWo(t); await saveWo(from); goDay(t); // 先寫入新日期再清舊的，中途中斷也不會遺失
+    toast(`已移到 ${md(t)}`, async () => { for (const [k, [x, w]] of old.entries()) await undoTo(x, w, after[k]); goDay(from); });
   };
 }
 // 一天的訓練轉成文字，例如「腿後彎舉 3組 腿推 3組」
@@ -260,9 +264,25 @@ function addItem(id, mate, v) { // mate = 加進哪一筆所在的組合；省�
   setTimeout(() => $(`[data-ex="${CSS.escape(S.open)}"]`)?.scrollIntoView({ block: 'center' }), 30);
 }
 // 改動當天的動作清單，並提供復原
+const clone = x => x && JSON.parse(JSON.stringify(x));
+const keyed = sets => { const c = {}; return sets.map(s => { const k = s.t + '|' + (c[s.t] = (c[s.t] || 0) + 1); return [k, s]; }); };
+function undoTo(day, old, after) { // old = 改動前、after = 改動後，現在的資料可能又多記了幾組
+  const cur = wo(day), res = clone(old) || { date: day, items: [] };
+  for (const c of cur?.items || []) {
+    const f = after?.items.find(i => i.id === c.id), o = res.items.find(i => i.id === c.id);
+    if (!f) { res.items.push(clone(c)); continue; } // 之後才新增的動作
+    const was = new Map(keyed(f.sets)), now = new Map(keyed(c.sets)), to = o || res.items.find(i => i.ex === c.ex); if (!to) continue;
+    const mine = new Map(keyed(to.sets));
+    for (const [k, s] of now) if (!was.has(k)) to.sets.push(clone(s)); else if (mine.has(k) && JSON.stringify(s) !== JSON.stringify(was.get(k))) Object.assign(mine.get(k), clone(s));
+    for (const k of was.keys()) if (!now.has(k) && mine.has(k)) to.sets.splice(to.sets.indexOf(mine.get(k)), 1);
+    if (c.v !== f.v) to.v = c.v;
+  }
+  for (const f of after?.items || []) if (!cur?.items.some(c => c.id === f.id)) res.items = res.items.filter(i => i.id !== f.id); // 之後才刪掉的
+  DB.workouts[day] = res; return saveWo(day);
+}
 function changeItems(msg, fn) {
-  const day = S.date, was = S.open, old = JSON.parse(JSON.stringify(wo(day))); fn(wo(day)); S.drop = false; S.draft = {}; saveWo(day); render();
-  toast(msg, () => { DB.workouts[day] = old; if (S.date === day) S.open = was; S.draft = {}; saveWo(day); render(); });
+  const day = S.date, was = S.open, old = clone(wo(day)); fn(wo(day)); const after = clone(wo(day)); S.drop = false; S.draft = {}; saveWo(day); render();
+  toast(msg, () => { undoTo(day, old, after); if (S.date === day) S.open = wo(day)?.items.some(i => i.id === was) ? was : null; S.draft = {}; render(); });
 }
 const delEx = k => { const it = itOf(k); changeItems(`已刪除 ${ex(it.ex).name}`, w => removeItems(w, [it])); };
 const removeItems = (w, list) => { for (const i of list) { if (i.ss) leaveSS(w, i); w.items.splice(w.items.indexOf(i), 1); if (S.open === i.id) S.open = null; } };
@@ -271,15 +291,28 @@ function splitItem(k) { changeItems('已依做法拆開', w => {
   w.items.splice(w.items.indexOf(it), 1, ...parts); S.open = parts.at(-1).id;
 }); }
 function leaveSS(w, it) { const k = it.ss; delete it.ss; const r = w.items.filter(i => i.ss === k); if (r.length === 1) delete r[0].ss; }
-function addSet() {
+// 看起來像打錯的數字，存之前先問；回傳問句，正常就回傳空字串
+function odd(e, s, before) {
+  const kg = conv(s.w, s.u, 'kg'), b = before && conv(before.w, before.u, 'kg');
+  if (e.type === 'cardio') return s.r > 300 || s.w > 100 ? fmtSet(s, e) : '';
+  if (kg > 500 || s.r > (e.type === 'time' ? 1800 : 100)) return fmtSet(s, e);
+  return e.type === 'w' && b >= 5 && kg > b * 2 && kg - b > 20 ? `${fmtSet(s, e)}，是目前最重 ${fmtSet(before, e)} 的兩倍以上` : '';
+}
+const sure = async (e, s, before) => { const q = odd(e, s, before); return !q || await confirmBox('數字確定嗎？', q, '沒錯，存檔'); };
+let guard = 0; // 剛記完的一瞬間版面會往下移，忽略緊接著的第二下，免得改到下一組
+for (const t of ['mousedown', 'click']) document.addEventListener(t, ev => { if (Date.now() < guard && ev.target.closest?.('.entry')) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+async function addSet() {
   const it = itOf(S.open), id = it.ex, e = ex(id), d = draftFor(it);
-  if (!(d.r > 0)) return toast(e.type === 'cardio' ? '先填時間' : '次數要大於 0');
+  if (!(d.r > 0)) return toast(e.type === 'cardio' ? '先填時間' : e.type === 'time' ? '先填秒數' : '次數要大於 0');
+  if (d.w == null && (e.type === 'w' || e.type === 'assist')) return toast('先填重量');
+  if (e.type !== 'cardio' && d.r % 1) return toast(e.type === 'time' ? '秒數要是整數' : '次數要是整數');
   const u = pref(id).unit, v = S.drop && it.sets.length ? vOf(it.sets.at(-1)) : curV(it), before = record(id, v), s = { w: d.w || 0, r: d.r, u, t: Date.now() };
   const drop = S.drop && it.sets.length; if (drop) s.drop = 1; if (v) s.v = v; it.v = v;
-  it.sets.push(s); S.draft = {}; saveWo(S.date);
+  if (!await sure(e, s, before)) return;
+  guard = Date.now() + 400; it.sets.push(s); S.draft = {}; saveWo(S.date);
   const g = ssOf(wo(S.date), it); if (g.length > 1 && !drop) S.open = g[(g.indexOf(it) + 1) % g.length].id; // 組合裡有多個動作：記完自動換下一個
   render();
-  if (before && (lower(e) ? metric(e, s, u) < metric(e, before, u) - 1e-6 : metric(e, s, u) > metric(e, before, u) + 1e-6)) toast(`新紀錄：${v ? v + ' ' : ''}${fmtSet(s, e)}`);
+  if (before && better(e, s, before, u) && (e.type === 'cardio' || Math.abs(metric(e, s, u) - metric(e, before, u)) > 1e-6)) toast(`新紀錄：${v ? v + ' ' : ''}${fmtSet(s, e)}`);
 }
 function optSheet() {
   const it = itOf(S.open), id = it.ex, d = sheet(ex(id).name, `${optChips(id, curV(it))}<button class="btn wide" id="ok" style="margin-top:16px">${it.sets.length ? '套用到接下來的組' : '套用'}</button>${it.sets.length ? '<button class="btn ghost wide" id="nb" style="margin-top:8px">用這個做法另開組合</button>' : ''}<p class="mute" style="margin-top:10px">再點一次可以取消選取。${it.sets.length ? '已經記好的組，點那一組就能改。' : ''}</p>`);
@@ -298,7 +331,11 @@ function editSet(i) {
   const d = sheet(`${e.name} 第 ${nSets(it.sets.slice(0, i + 1))} 組${s.drop ? '（接續）' : ''}`, `<div class="grid2"><label>${c ? '距離（km）' : `重量（${s.u}）`}<input class="field" id="w" inputmode="decimal" value="${n1(s.w)}"></label><label>${c ? '時間（分）' : e.type === 'time' ? '秒數' : '次數'}<input class="field" id="r" inputmode="decimal" value="${n1(s.r)}"></label></div>${OPTS[id] ? optChips(id, vOf(s)) : ''}
     <div class="row" style="margin-top:16px"><button class="btn bad" id="del">刪除</button><button class="btn grow" id="ok">儲存</button></div>`);
   wireChips(d);
-  $('#ok', d).onclick = () => { const w = num($('#w', d).value) ?? 0, r = num($('#r', d).value); if (!(r > 0)) return toast('次數或時間要大於 0'); Object.assign(s, { w, r }); if (OPTS[id]) { const v = readChips(d); for (const x of groups(it.sets).find(g => g.includes(s))) if (v) x.v = v; else delete x.v; if (i === it.sets.length - 1) it.v = v; } S.draft = {}; saveWo(S.date); d.close(); render(); };
+  $('#ok', d).onclick = async () => {
+    const w = num($('#w', d).value) ?? (e.type === 'w' || e.type === 'assist' ? null : 0), r = num($('#r', d).value);
+    if (w == null) return toast('先填重量'); if (!(r > 0)) return toast('次數或時間要大於 0'); if (!c && r % 1) return toast(e.type === 'time' ? '秒數要是整數' : '次數要是整數');
+    if ((w !== s.w || r !== s.r) && !await sure(e, { ...s, w, r }, bestOf(e, hist(id).flatMap(h => h.sets).filter(x => x !== s && vOf(x) === vOf(s)), s.u))) return;
+    Object.assign(s, { w, r }); if (OPTS[id]) { const v = readChips(d); for (const x of groups(it.sets).find(g => g.includes(s))) if (v) x.v = v; else delete x.v; if (i === it.sets.length - 1) it.v = v; } S.draft = {}; saveWo(S.date); d.close(); render(); };
   $('#del', d).onclick = () => { d.close(); delSet(i); };
 }
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) && x >= 0 ? x : null; };
@@ -308,13 +345,13 @@ function exList(mode) {
   const recent = {}; dates().forEach(d => wo(d).items.forEach(i => i.sets.length && (recent[i.ex] = d)));
   const q = S.q.trim().toLowerCase();
   const hit = allEx().filter(e => (S.part === '全部' || e.part === S.part || ALSO[e.id]?.includes(S.part)) && q.split(/\s+/).every(w => (e.name + e.eq.join() + e.part + ' ' + (ALIAS[e.id] || '')).toLowerCase().includes(w)));
-  const fixed = new Set(GYM.equipment.固定式), rank = e => recent[e.id] ? 0 : e.eq.some(x => fixed.has(x)) ? 1 : 2;
+  const fixed = new Set(GYM.equipment.固定式), rank = e => S.part !== '全部' && e.part !== S.part ? 3 : recent[e.id] ? 0 : e.eq.some(x => fixed.has(x)) ? 1 : 2;
   hit.sort((a, b) => rank(a) - rank(b) || (recent[b.id] || '').localeCompare(recent[a.id] || '') || PARTS.indexOf(a.part) - PARTS.indexOf(b.part));
   return hit.map(e => `<div class="listrow" style="padding:0"><button class="grow" style="text-align:left;padding:10px 0" data-${mode}="${esc(e.id)}"><b>${esc(e.name)}</b><br><span class="mute">${esc(e.part)}，${esc(e.eq.join('、') || '自訂動作')}</span></button>
     ${mode === 'choose' ? `<button class="text" style="margin:0" data-info="${esc(e.id)}">要領</button>` : `<span class="mute">${recent[e.id] ? md(recent[e.id]) : ''}</span>`}</div>`).join('')
     || `<p class="mute" style="padding:18px 0">找不到「${esc(S.q)}」，可以用下面的按鈕自己加。</p>`;
 }
-const filters = () => `<input class="field" id="q" type="search" placeholder="搜尋動作或器械" value="${esc(S.q)}" aria-label="搜尋動作或器械"><div class="chips">${['全部', ...PARTS].map(p => `<button class="chip" data-part="${p}" aria-pressed="${S.part === p}">${p}</button>`).join('')}</div>`;
+const filters = () => `<input class="field" id="q" type="search" placeholder="搜尋動作或器械" value="${esc(S.q)}" aria-label="搜尋動作或器械"><div class="chips wrap">${['全部', ...PARTS].map(p => `<button class="chip" data-part="${p}" aria-pressed="${S.part === p}">${p}</button>`).join('')}</div>`;
 function wireFilters(root, mode) {
   const upd = () => { $('#exl', root).innerHTML = exList(mode); root.querySelectorAll('[data-part]').forEach(b => b.setAttribute('aria-pressed', b.dataset.part === S.part)); };
   $('#q', root).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
@@ -336,6 +373,7 @@ function customForm(done) {
     <button class="btn wide" id="ok" style="margin-top:18px">新增</button>`, null, true);
   $('#ok', d).onclick = async () => {
     const name = $('#cn', d).value.trim(); if (!name) return toast('先填名稱');
+    if (allEx().some(x => x.name === name)) return toast('已經有同名的動作了，換個名稱');
     const e = { id: 'c' + Date.now(), name, eq: [], part: $('#cp', d).value, type: $('#ct', d).value };
     DB.custom.push(e); await saveKV('custom'); d.close(); done(e.id);
   };
@@ -389,13 +427,13 @@ function viewProg() {
   if (!ids.length) return `<div class="head"><h1>進步</h1></div><div class="card empty"><h2>記錄後就會出現曲線</h2><p class="mute">每個動作的重量變化和個人紀錄都會放在這裡。</p><a href="#log"><button class="btn wide">去記第一組</button></a></div>`;
   if (!ids.some(x => x.id === S.prog)) S.prog = (ids.find(x => x.h.length > 1) || ids[0]).id;
   const e = ex(S.prog), u = pref(S.prog).unit, vs = [...new Set(hist(S.prog).flatMap(x => x.sets.map(vOf)))];
-  if (S.pv !== 'all' && !vs.includes(S.pv?.slice(1))) S.pv = 'all';
+  if (vs.length < 2) S.pv = 'all'; else if (S.pv !== 'all' && !vs.includes(S.pv?.slice(1))) { const cnt = x => hist(S.prog).flatMap(h => h.sets).filter(s => vOf(s) === x).length; S.pv = '=' + [...vs].sort((p, q) => cnt(q) - cnt(p))[0]; } // 預設看最常做的那種，不同做法不混在一條線
   const v = S.pv === 'all' ? undefined : S.pv.slice(1), rec = record(S.prog, v), h = hist(S.prog).map(x => ({ ...x, sets: x.sets.filter(s => v === undefined || vOf(s) === v) })).filter(x => x.sets.length);
   return `<div class="head"><h1>進步</h1></div>
   <div class="card"><label class="mute" for="ps">動作</label><select class="field" id="ps">${ids.map(x => `<option value="${esc(x.id)}" ${x.id === S.prog ? 'selected' : ''}>${esc(ex(x.id).name)}</option>`).join('')}</select>
-    ${vs.length > 1 ? `<div class="chips wrap">${[['all', '全部'], ...vs.map(x => ['=' + x, x || '未標註'])].map(([k, n]) => `<button class="chip" data-pv="${esc(k)}" aria-pressed="${S.pv === k}">${esc(n)}</button>`).join('')}</div>` : ''}
+    ${vs.length > 1 ? `<div class="chips wrap">${[...vs.map(x => ['=' + x, x || '未標註']), ['all', '全部']].map(([k, n]) => `<button class="chip" data-pv="${esc(k)}" aria-pressed="${S.pv === k}">${esc(n)}</button>`).join('')}</div>` : ''}
     <p style="margin-top:14px"><span class="big">${esc(fmtSet(rec, e))}</span><br><span class="mute">個人紀錄${rec.v ? `（${esc(rec.v)}）` : ''}，${rec.date.replace(/-/g, '/')}</span></p>
-    <p class="mute" style="margin-top:14px">每次訓練的${metricName(e)}（${metricUnit(e)}）${lower(e) ? '，往下是進步' : ''}</p>${chart(h.map(x => ({ date: x.date, v: metric(e, bestOf(e, x.sets, u), u) })), metricUnit(e))}</div>
+    <p class="mute" style="margin-top:14px">每次訓練的${metricName(e)}（${metricUnit(e)}）${lower(e) ? '，往下是進步' : ''}</p>${chart(h.map(x => ({ date: x.date, v: metric(e, bestOf(e, x.sets, u), u) })), metricUnit(e))}${e.type === 'cardio' && h.some(x => x.sets.some(s => s.w)) ? `<p class="mute" style="margin-top:14px">每次的總距離（km）</p>${chart(h.map(x => ({ date: x.date, v: Math.round(x.sets.reduce((t, s) => t + s.w, 0) * 100) / 100 })).filter(x => x.v), 'km')}` : ''}</div>
   <div class="card"><h2 style="margin-bottom:6px">個人紀錄</h2>${ids.map(({ id }) => { const r = record(id); return `<button class="listrow" data-info="${esc(id)}"><span>${esc(ex(id).name)}</span><span style="text-align:right"><b class="num">${esc(fmtSet(r, ex(id)))}</b><br><span class="mute">${r.v ? esc(r.v) + '，' : ''}${md(r.date)}</span></span></button>`; }).join('')}</div>`;
 }
 
@@ -406,10 +444,10 @@ function viewBody() {
   const L = DB.inbody, a = L.at(-1), b = L.at(-2);
   const tile = ([k, n, u]) => { const dv = a[k] && b?.[k] ? a[k] - b[k] : null; return `<div><span class="mute">${n}</span><div class="big">${a[k] ? n1(a[k]) : '–'}<small>${u}</small></div><span class="mute num">${dv == null ? '' : (dv > 0 ? '+' : dv < 0 ? '−' : '±') + n1(Math.abs(Math.round(dv * 10) / 10))}</span></div>`; };
   return `<div class="head"><div><h1>InBody</h1><p class="mute">${a ? `最近一次 ${a.date.replace(/-/g, '/')}${b ? `，和 ${md(b.date)} 相比` : ''}` : '還沒有紀錄'}</p></div></div>
-  <div class="card">${a ? `<div class="tiles" style="margin-bottom:14px">${IBF.slice(0, 3).map(tile).join('')}</div>` : '<h2>拍下報告，手機會自己讀數字</h2><p class="mute" style="margin:4px 0 14px">在手機上處理，不會上傳，沒網路也能用。存檔前你可以先核對。</p>'}
+  <div class="card">${a ? `<div class="tiles" style="margin-bottom:14px">${IBF.slice(0, 3).map(tile).join('')}</div>${L.length > 2 ? `<p class="mute" style="margin:-4px 0 14px">從 ${L[0].date.replace(/-/g, '/')} 到現在：${IBF.slice(0, 4).filter(([k]) => a[k] && L[0][k]).map(([k, n, u]) => { const x = Math.round((a[k] - L[0][k]) * 10) / 10; return `${n} ${x > 0 ? '+' : x < 0 ? '−' : '±'}${n1(Math.abs(x))}${u}`; }).join('、')}</p>` : ''}` : '<h2>拍下報告，手機會自己讀數字</h2><p class="mute" style="margin:4px 0 14px">在手機上處理，不會上傳，沒網路也能用。存檔前你可以先核對。</p>'}
     <label class="btn wide" style="display:grid;place-items:center">拍報告<input type="file" accept="image/*" capture="environment" data-photo hidden></label>
     <div class="row" style="margin-top:8px"><label class="btn ghost grow" style="display:grid;place-items:center">選相簿照片<input type="file" accept="image/*" data-photo hidden></label><button class="btn ghost grow" data-manual>自己輸入</button></div></div>
-  ${a ? IBF.slice(0, 3).map(([k, n, u]) => `<div class="card"><h3>${n}（${u}）</h3>${chart(L.filter(x => x[k]).map(x => ({ date: x.date, v: x[k] })), u)}</div>`).join('') + `
+  ${a ? IBF.slice(0, 4).map(([k, n, u]) => `<div class="card"><h3>${n}（${u}）</h3>${chart(L.filter(x => x[k]).map(x => ({ date: x.date, v: x[k] })), u)}</div>`).join('') + `
   <div class="card"><h2>歷次紀錄</h2><div class="scroll"><table><tr><th>日期</th><th>體重</th><th>骨骼肌</th><th>體脂率</th><th>體脂重</th><th></th></tr>${[...L].reverse().map(x => `<tr><td>${x.date.slice(2).replace(/-/g, '/')}</td>${['weight', 'smm', 'pbf', 'fat'].map(k => `<td>${x[k] ? n1(x[k]) : '–'}</td>`).join('')}<td><button class="text" style="margin:0" data-ib="${esc(x.id)}">看</button></td></tr>`).join('')}</table></div></div>` : ''}`;
 }
 async function ibForm(rec, blob, read) {
@@ -417,7 +455,7 @@ async function ibForm(rec, blob, read) {
   if (!blob && r.photo) blob = await tx('photos', 'readonly', s => s.get(r.id)).catch(() => null);
   const url = blob && URL.createObjectURL(blob);
   const f = (k, n, u) => `<label>${n}${u ? `（${u}）` : ''}<input class="field" name="${k}" inputmode="decimal" value="${r[k] ?? ''}"></label>`;
-  const d = sheet(isNew ? '新增 InBody' : 'InBody 紀錄', `${url ? `<img class="photo" src="${url}" alt="InBody 報告照片">` : ''}<p class="note" id="st" ${read ? '' : 'hidden'}></p>
+  const d = sheet(isNew ? '新增 InBody' : 'InBody 紀錄', `${url ? `<button class="photobtn" id="zoom" aria-label="放大照片"><img class="photo" src="${url}" alt="InBody 報告照片"><span>點一下放大</span></button>` : ''}<p class="note" id="st" ${read ? '' : 'hidden'}></p>
     <div class="grid2"><label style="grid-column:1/-1">日期<input class="field" type="date" name="date" value="${r.date}" max="${today()}"></label>${IBF.map(x => f(...x)).join('')}</div>
     <details style="margin-top:16px" ${SEG.some(([k]) => r[k]) ? 'open' : ''}><summary class="mute" style="min-height:44px;line-height:44px">部位別肌肉量（選填）</summary><div class="grid2">${SEG.map(([k, n]) => f(k, n, 'kg')).join('')}</div></details>
     <div class="row" style="margin-top:18px">${isNew ? '' : '<button class="btn bad" id="del">刪除</button>'}<button class="btn grow" id="ok">儲存</button></div>`, () => url && URL.revokeObjectURL(url), true);
@@ -428,11 +466,20 @@ async function ibForm(rec, blob, read) {
   d.addEventListener('input', e => { touched.add(e.target.name); if (!busy && e.target.name !== 'date') verify(); });
   $('#ok', d).onclick = async () => {
     const v = vals(); if (!v.weight) return toast('至少要填體重'); if (!el('date').value) return toast('先選日期');
+    if (el('date').value > today()) return toast('日期不能是未來');
+    if (v.weight < 20 || v.weight > 300) return toast('體重看起來不對，是不是漏了小數點？');
+    if (v.pbf && (v.pbf < 1 || v.pbf > 75)) return toast('體脂率看起來不對，是不是漏了小數點？');
+    if ((v.smm && v.smm >= v.weight) || (v.fat && v.fat >= v.weight)) return toast('骨骼肌和體脂肪不會比體重還重，請再看一下');
+    const near = DB.inbody.filter(x => x.id !== r.id && x.date <= el('date').value).at(-1), same = DB.inbody.find(x => x.id !== r.id && x.date === el('date').value);
+    if (near && Math.abs(v.weight - near.weight) > near.weight * .15 && !await confirmBox('體重確定嗎？', `${n1(v.weight)} kg，和 ${md(near.date)} 的 ${n1(near.weight)} kg 差很多。`, '沒錯，存檔')) return;
+    if (same && !await confirmBox('這天已經有一筆', `${md(same.date)} 已經有 ${n1(same.weight)} kg 的紀錄，要用這筆取代嗎？`, '取代')) return;
     const o = { id: r.id, date: el('date').value, ...v, photo: !!blob };
     try { if (blob && isNew) await save('photos', s => s.put(blob, o.id)); await save('inbody', s => s.put(o)); } catch { return; }
+    if (same) { await save('inbody', s => s.delete(same.id)); DB.inbody = DB.inbody.filter(x => x !== same); }
     DB.inbody = DB.inbody.filter(x => x.id !== o.id).concat(o).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     d.close(); render(); toast('已儲存');
   };
+  if ($('#zoom', d)) $('#zoom', d).onclick = () => { const z = sheet('報告照片', `<div class="zoom"><img src="${url}" alt="InBody 報告照片"></div>`); z.classList.add('tall'); };
   if ($('#del', d)) $('#del', d).onclick = async () => {
     await save('inbody', s => s.delete(r.id)); DB.inbody = DB.inbody.filter(x => x.id !== r.id); d.close(); render();
     toast('已刪除', async () => { await save('inbody', s => s.put(r)); DB.inbody = DB.inbody.concat(r).sort((a, b) => a.date.localeCompare(b.date)); render(); });
@@ -604,7 +651,7 @@ function render() {
   $('#view').innerHTML = t[2]();
   $('#tabs').innerHTML = TABS.map(([k, n]) => `<a href="#${k}" ${k === t[0] ? 'aria-current="page"' : ''}>${ICON[k]}${n}</a>`).join('');
   if (t[0] === 'gym') wireFilters($('#view'), 'info');
-  if (t[0] === 'prog' && $('#ps')) $('#ps').onchange = e => { S.prog = e.target.value; S.pv = 'all'; render(); };
+  if (t[0] === 'prog' && $('#ps')) $('#ps').onchange = e => { S.prog = e.target.value; S.pv = null; render(); };
   tickRest();
 }
 addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); S.q = ''; S.part = '全部'; render(); scrollTo(0, 0); });
@@ -634,7 +681,7 @@ document.addEventListener('click', e => {
   else if ('day' in d) { S.day = d.day; render(); }
   else if ('mon' in d) { const [y, m] = S.month.split('-').map(Number); S.month = ymd(new Date(y, m - 1 + +d.mon, 1)).slice(0, 7); render(); }
   else if ('goto' in d) { S.date = d.goto; S.open = null; S.drop = false; location.hash = '#log'; }
-  else if ('custom' in d) customForm(() => render());
+  else if ('custom' in d) customForm(id => { render(); info(id); toast('已新增，可以直接加到今天的訓練'); });
   else if ('manual' in d) ibForm();
   else if ('ib' in d) ibForm(DB.inbody.find(x => x.id === d.ib));
 });
@@ -674,8 +721,8 @@ for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e =
 });
 document.addEventListener('click', e => { if (Date.now() - swiped < 80) { e.stopPropagation(); e.preventDefault(); swiped = 0; } }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.in) e.target.blur(); });
-document.addEventListener('input', e => { const k = e.target.dataset?.in; if (k) draftFor(itOf(S.open))[k] = num(e.target.value) ?? 0; });
-document.addEventListener('focusin', e => { if (e.target.dataset?.in) e.target.select(); });
+document.addEventListener('input', e => { const k = e.target.dataset?.in; if (k) draftFor(itOf(S.open))[k] = num(e.target.value); });
+document.addEventListener('focusin', e => { if (e.target.matches?.('input[inputmode]')) e.target.select(); });
 document.addEventListener('change', e => { if (e.target.id === 'pickday') goDay(e.target.value); });
 document.addEventListener('click', e => { if (e.target.id === 'pickday') try { e.target.showPicker(); } catch { /* 瀏覽器會自己開 */ } });
 document.addEventListener('change', e => { if ('photo' in (e.target.dataset || {}) && e.target.files[0]) { onPhoto(e.target.files[0]); e.target.value = ''; } });
