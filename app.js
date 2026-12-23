@@ -172,11 +172,11 @@ function exCard(it) {
   const step = (k, label, dec) => `<div><label for="in-${k}">${label}</label><div class="step"><button data-step="${k}" data-dir="-1" aria-label="${label}減少">−</button><input id="in-${k}" data-in="${k}" inputmode="${dec ? 'decimal' : 'numeric'}" value="${d[k] == null ? '' : n1(d[k])}"><button data-step="${k}" data-dir="1" aria-label="${label}增加">+</button></div></div>`;
   const LG = groups(last?.sets || []), ref = drop ? LG[nv - 1]?.slice(groups(sameV(it, v)).at(-1)?.length) : LG[nv];
   const wl = { w: `重量（${p.unit}）`, assist: `輔助重量（${p.unit}）`, bw: `額外加重（${p.unit}）`, time: `額外加重（${p.unit}）`, cardio: '距離（km，可不填）' }[e.type];
-  return `<div class="exrow" data-ex="${esc(it.id)}">
-    <div class="row" data-swipe="ex:${esc(it.id)}"><button class="ex-head grow" data-open=""><h2>${esc(e.name)}</h2></button><button class="text" data-info="${esc(it.ex)}">要領</button>${xBtn(it, e)}</div>
+  return `<div class="exrow" data-ex="${esc(it.id)}" data-swipe="ex:${esc(it.id)}">
+    <div class="row"><button class="ex-head grow" data-open=""><h2>${esc(e.name)}</h2></button><button class="text" data-info="${esc(it.ex)}">要領</button>${xBtn(it, e)}</div>
     ${p.note ? `<p class="mynote">${esc(p.note)}</p>` : ''}
     <div class="stack">
-      ${G.map((g, gi) => g.map((s, k) => `<button class="plate done ${k ? 'drop' : ''}" data-edit="${it.sets.indexOf(s)}" data-swipe="set:${it.sets.indexOf(s)}" aria-label="修改第 ${gi + 1} 組${k ? ` 的${dropName(s, g[k - 1], e)}` : ''}"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新高</span>' : ''}<small>${mixed && !k && s.v ? esc(s.v) + '<br>' : ''}${k ? dropName(s, g[k - 1], e) : `第 ${gi + 1} ${unitN(e)}`}</small></button>`).join('')).join('')}
+      ${G.map((g, gi) => g.map((s, k) => `<div class="plate done ${k ? 'drop' : ''}" data-swipe="set:${it.sets.indexOf(s)}"><button class="pbody" data-edit="${it.sets.indexOf(s)}" aria-label="修改第 ${gi + 1} 組${k ? ` 的${dropName(s, g[k - 1], e)}` : ''}"><i></i><b>${esc(fmtSet(s, e))}</b>${isPR(s) ? '<span class="pr">新高</span>' : ''}<small>${mixed && !k && s.v ? esc(s.v) + '<br>' : ''}${k ? dropName(s, g[k - 1], e) : `第 ${gi + 1} ${unitN(e)}`}</small></button><button class="xbtn" data-del-set="${it.sets.indexOf(s)}" aria-label="刪除第 ${gi + 1} ${unitN(e)}${k ? '的' + dropName(s, g[k - 1], e) : ''}">${ICON.x}</button></div>`).join('')).join('')}
       <div class="entry ${drop ? 'drop' : ''}">${OPTS[it.ex] ? `<button class="optbtn" data-opts><span class="mute">${OPTS[it.ex].length > 2 ? OPTS[it.ex].slice(0, 2).map(g => g[0]).join('、') + '等' : OPTS[it.ex].map(g => g[0]).join('、')}</span><b>${esc(v) || '選擇'}</b>${ICON.down}</button>` : ''}${ref?.length ? `<p class="lastref">上次${drop ? '接著做' : `第 ${nv + 1} ${unitN(e)}`}　<b>${esc(ref.map(s => fmtSet(s, e)).join(' → '))}</b></p>` : ''}<div class="steps">${cardio ? step('r', '時間（分）', 1) + step('w', wl, 1) : step('w', wl, 1) + step('r', e.type === 'time' ? '秒數' : '次數')}</div>
       <div class="row"><button class="btn grow" data-add>${drop ? `接在第 ${n} 組後面` : `記第 ${n + 1} ${unitN(e)}`}</button>${n && !cardio && e.type !== 'time' ? `<button class="btn ghost" style="background:var(--card)" data-drop-mode>${drop ? '換下一組' : '接遞減'}</button>` : ''}</div></div>
       ${last ? groups(last.sets).slice(nv + (drop ? 0 : 1)).map((g, i) => `<div class="plate next"><i></i><b>${esc(g.map(s => fmtSet(s, e)).join(' → '))}</b><small>上次第 ${nv + (drop ? 1 : 2) + i} ${unitN(e)}</small></div>`).join('') : ''}
@@ -666,6 +666,7 @@ document.addEventListener('click', e => {
   else if ('pv' in d) { S.pv = d.pv; render(); }
   else if ('ss' in d) picker(d.ss);
   else if ('unss' in d) changeItems('已移出組合', w => { const it = itOf(S.open), g = ssOf(w, it), rest = g.filter(x => x !== it); w.items.splice(w.items.indexOf(it), 1); w.items.splice(w.items.indexOf(rest.at(-1)) + 1, 0, it); leaveSS(w, it); });
+  else if ('delSet' in d) delSet(+d.delSet);
   else if ('delEx' in d) delEx(d.delEx);
   else if ('delBlock' in d) { const b = blocks(wo(S.date).items).find(x => x[0].id === d.delBlock); changeItems(b.length > 1 ? '已刪除組合' : `已刪除 ${ex(b[0].ex).name}`, w => removeItems(w, b)); }
   else if ('split' in d) splitItem(d.split);
@@ -697,13 +698,13 @@ document.addEventListener('contextmenu', e => { if (e.target.closest('[data-step
 // 左右滑動刪除：動作（標題列）或單一組
 let sw = null, swiped = 0;
 document.addEventListener('pointerdown', e => {
-  const h = e.target.closest?.('[data-swipe]'); if (!h || e.button || !e.isPrimary) return; sw = null;
+  const h = e.target.closest?.('[data-swipe]'); sw = null; if (!h || e.button || !e.isPrimary || e.target.closest('input')) return;
   const b = h.closest('.block'), el = h.dataset.swipe.startsWith('set') ? h : b.querySelectorAll('.exrow').length > 1 ? h.closest('.exrow') : b;
   sw = { h, el, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
 });
 document.addEventListener('pointermove', e => {
   if (!sw || e.pointerId !== sw.id) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-  if (!sw.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return void (sw = null); if (Math.abs(dx) < 12) return; sw.on = true; sw.el.classList.add('swiping'); try { sw.h.setPointerCapture(e.pointerId); } catch { /* 指標已結束 */ } }
+  if (!sw.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return void (sw = null); if (Math.abs(dx) < 12) return; sw.on = true; clearTimeout(holdT); sw.el.classList.add('swiping'); try { sw.h.setPointerCapture(e.pointerId); } catch { /* 指標已結束 */ } }
   sw.dx = dx; sw.el.style.transform = `translateX(${dx}px)`; sw.el.classList.toggle('will', Math.abs(dx) > swipeMin(sw.el));
 });
 // 滑動中由 app 接手，避免瀏覽器把它當成捲動慣性而吃掉下一次點擊

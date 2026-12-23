@@ -154,3 +154,7 @@ td .text { min-width: 44px; }
 .photobtn { display: block; width: 100%; position: relative; margin-bottom: 12px; } .photobtn .photo { margin: 0; }
 .photobtn span { position: absolute; right: 8px; bottom: 8px; background: rgb(10 14 17 / .75); color: #fff; font-size: 13px; padding: 4px 10px; border-radius: 8px; }
 .zoom { overflow: auto; height: calc(92dvh - 100px); } .zoom img { width: 250%; max-width: none; display: block; }
+.plate.done { padding-right: 0; gap: 0; }
+.pbody { flex: 1; min-width: 0; min-height: 46px; display: flex; align-items: center; gap: 12px; text-align: left; }
+.plate.done .xbtn { margin: 0; width: 42px; }
+.exrow[data-ex] input { user-select: text; -webkit-user-select: text; }
