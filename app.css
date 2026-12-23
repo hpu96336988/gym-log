@@ -158,3 +158,4 @@ td .text { min-width: 44px; }
 .pbody { flex: 1; min-width: 0; min-height: 46px; display: flex; align-items: center; gap: 12px; text-align: left; }
 .plate.done .xbtn { margin: 0; width: 42px; }
 .exrow[data-ex] input { user-select: text; -webkit-user-select: text; }
+@media (max-width: 345px) { .plate.done b { font-size: 16px; } .pbody { gap: 7px; } .plate.done { padding-left: 9px; } .plate.done small { font-size: 12px; } }
