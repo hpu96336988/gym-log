@@ -1,6 +1,6 @@
 // 改了任何檔案就把版本號 +1，手機才會更新
-const V = 'gymlog-v13';
-const SHELL = ['./', 'index.html', 'app.css', 'data.js', 'inbody.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'inbody270.png', 'digits270.png'];
+const V = 'gymlog-v14';
+const SHELL = ['./', 'index.html', 'app.css', 'data.js', 'inbody.js', 'app.js', 'manifest.webmanifest', 'gymlog-192.png', 'gymlog-512.png', 'inbody270.png', 'digits270.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {

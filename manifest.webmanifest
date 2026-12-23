@@ -1,2 +1,2 @@
-{"id":"./","name":"練功簿","short_name":"練功簿","lang":"zh-Hant","start_url":"./","scope":"./","display":"standalone","background_color":"#101417","theme_color":"#101417",
-"icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
+{"id":"./","name":"Gym Log","short_name":"Gym Log","lang":"zh-Hant","start_url":"./","scope":"./","display":"standalone","background_color":"#101417","theme_color":"#101417",
+"icons":[{"src":"gymlog-192.png","sizes":"192x192","type":"image/png"},{"src":"gymlog-512.png","sizes":"512x512","type":"image/png"},{"src":"gymlog-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}

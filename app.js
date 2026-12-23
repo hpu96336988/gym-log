@@ -515,7 +515,7 @@ async function exportData() {
   DB.cfg.backup = Date.now(); await saveKV('cfg'); toast('備份已下載');
 }
 async function importData(file) {
-  let j; try { j = JSON.parse(await file.text()); if (j.app !== 'gym-log' || !Array.isArray(j.workouts) || !Array.isArray(j.inbody)) throw 0; } catch { return toast('這不是練功簿的備份檔'); }
+  let j; try { j = JSON.parse(await file.text()); if (j.app !== 'gym-log' || !Array.isArray(j.workouts) || !Array.isArray(j.inbody)) throw 0; } catch { return toast('這不是 Gym Log 的備份檔'); }
   if (!await confirmBox('匯入備份', `備份裡有 ${j.workouts.length} 天訓練、${j.inbody.length} 筆 InBody。同一天的紀錄會以備份為準，其他保留。`, '匯入')) return;
   await mergeData(j); document.querySelectorAll('dialog').forEach(d => d.close()); render(); toast('匯入完成');
 }
