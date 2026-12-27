@@ -159,3 +159,13 @@ td .text { min-width: 44px; }
 .plate.done .xbtn { margin: 0; width: 42px; }
 .exrow[data-ex] input { user-select: text; -webkit-user-select: text; }
 @media (max-width: 345px) { .plate.done b { font-size: 16px; } .pbody { gap: 7px; } .plate.done { padding-left: 9px; } .plate.done small { font-size: 12px; } }
+.chev { display: grid; place-items: center; color: var(--mute); flex: none; } .chev svg { width: 20px; height: 20px; } .chev.up svg { transform: rotate(180deg); }
+.blockt { text-align: left; min-height: 44px; margin: -6px 0; }
+.exrow.recent { box-shadow: inset 4px 0 var(--pin); margin-left: -14px; padding-left: 14px; }
+.earlier { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); color: var(--mute); font-size: 14px; text-align: left; }
+.earlier .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .earlier .num { color: var(--ink); }
+.dropbtn { display: block; justify-self: start; margin-left: 22px; min-height: 44px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-size: 15px; font-weight: 600; padding: 0 16px 0 12px; }
+.exrow:not([data-ex]) .dropbtn { margin-top: 8px; }
+.droph { font-weight: 700; font-size: 15px; margin-bottom: 8px; }
+.later { font-size: 14px; padding: 4px 2px 0; }
+.check { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 10px; } .check input { width: 22px; height: 22px; flex: none; accent-color: var(--ink); }
