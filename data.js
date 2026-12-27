@@ -7,6 +7,8 @@ const GYM = {
     地板: ['健身墊'],
     有氧: ['跑步機','滑雪機','健身車','拳擊沙包','滑步機（橢圓機）','階梯踏板','划船機','風扇腳踏車','飛輪','階梯機','攀梯機（爬梯機）','攀繩機'],
   },
+  // 常見機型，場館不一定有；選單裡排在後面
+  other: ['拉舉機','聳肩機','下背伸展機','坐姿轉體機','鐘擺深蹲機','三頭伸展機','握力訓練機','脛前肌訓練機','頸部訓練機','反向挺身機','北歐腿彎舉架','西斯深蹲架','懸吊訓練帶','戰繩','雪橇','健腹輪','瑜珈球','彈力帶','跳繩','手搖車','抬腿架','牧師椅'],
   // 不是訓練動作本身的配件
   accessories: ['黑色包膠槓片','多角槓片','5kg以下配重槓片','防摔墊','起槓器'],
 };
@@ -77,7 +79,7 @@ tbar-handle|T 字槓肩推|T字槓|肩|w|確認握法與重心，先用空槓;�
 crunch-machine|捲腹機|捲腹機|核心|w|座椅調到轉軸約在肚臍到下胸的高度;手輕扶把手|吐氣，用腹部把肋骨往骨盆捲;停 1 秒後慢慢回來|用手或髖屈肌硬拉;動作太快
 decline-situp|斜板捲腹|健腹斜板|核心|bw|腳勾穩;角度先從小的開始|吐氣捲起上背;慢慢一節一節放下|雙手用力扳脖子;用甩的起身
 cable-crunch|跪姿繩索捲腹|Cable機|核心|w|滑輪調高接繩索;跪姿，繩索固定在頭兩側|髖部不動，用腹部把身體往下捲;慢慢回來|變成用髖部往後坐;手臂往下拉
-hanging-raise|懸吊抬腿|CrossFit Rigs 體能訓練架|核心|bw|握穩單槓，肩膀下壓;核心先收緊|骨盆往上捲，把膝蓋或腿抬起;慢慢放下|身體前後晃動
+hanging-raise|懸吊抬腿|CrossFit Rigs 體能訓練架,抬腿架|核心|bw|握穩單槓，肩膀下壓;核心先收緊|骨盆往上捲，把膝蓋或腿抬起;慢慢放下|身體前後晃動
 medball-slam|藥球砸地|硬式藥球|全身|w|確認球的材質可以砸地;雙腳與肩同寬|舉過頭頂，用核心和背往下砸;屈髖撿球，背打直|圓背撿球;砸太近彈到臉
 wall-ball|藥球投靶|軟式藥球,藥球靶|全身|w|球捧在胸前，距離靶約一個手臂|深蹲後順勢站起把球投向靶;接球後直接進入下一次|只用手臂丟;接球時膝蓋打直
 box-jump|跳箱|木製跳箱|全身|bw|先選低的箱子;離箱子約半步|擺臂起跳，整個腳掌落在箱上、膝蓋微彎;站直後用走的下來|膝蓋內夾落地;往後跳下來;累了還硬跳
@@ -119,7 +121,7 @@ bb-clean|上膊|奧林匹克舉重槓鈴,15公斤女槓|全身|w|先請教練帶
 bb-snatch|抓舉|奧林匹克舉重槓鈴,15公斤女槓|全身|w|先請教練帶過動作;寬握，背打直|伸髖把槓帶高，下蹲到槓下接住|沒學過就上重量;槓離身體太遠
 bb-curl|槓鈴彎舉|10公斤練習槓,奧林匹克舉重槓鈴|手臂|w|站穩，手肘固定在身體兩側|彎舉到約肩膀高度;慢慢放下|甩腰;手肘往前跑
 ez-row|W 槓直立划船|曲槓/W槓|肩|w|握距約與肩同寬;站直|手肘帶動往上拉到胸口高度;慢慢放下|手肘拉高過肩膀造成夾擠;聳肩
-ez-preacher|W 槓斜板彎舉|曲槓/W槓,可調角度臥推椅|手臂|w|上臂平貼斜面|彎舉到頂;慢慢放到快伸直|猛然打直手肘
+ez-preacher|W 槓斜板彎舉|曲槓/W槓,可調角度臥推椅,牧師椅|手臂|w|上臂平貼斜面|彎舉到頂;慢慢放到快伸直|猛然打直手肘
 landmine-squat|地雷管深蹲|地雷管|腿臀|w|雙手捧槓端在胸前;腳略寬於肩|往下往後坐;踩地站起|圓背;腳跟離地
 landmine-rotation|地雷管轉體|地雷管|核心|w|雙手握槓端，手臂接近打直;雙腳站穩|左右畫弧，用軀幹控制;速度放慢|只用手臂甩;腰扭過頭
 farmer|農夫走路|啞鈴,壺鈴,六角槓|全身|w|兩手提重物站直，肩膀下沉;前方淨空|小步穩定往前走;次數欄記步數或趟數|聳肩;身體左右晃
@@ -151,6 +153,26 @@ spin|飛輪|飛輪|有氧|cardio|椅墊約髖骨高度，踩到底膝蓋微彎;�
 stair|階梯機|階梯機|有氧|cardio|從慢速開始，輕扶把手|整個腳掌踩上去，身體挺直|整個人撐在把手上
 climber|攀梯機|攀梯機（爬梯機）|有氧|cardio|腳踏板固定好，握把調到肩膀以上|手腳交替，核心收緊;行程從短的開始|一開始就用最大行程
 rope|攀繩機|攀繩機|有氧|cardio|坐穩或站穩，核心收緊|雙手交替往下拉，用背帶動|聳肩只用手臂
+machine-pullover|機械拉舉|拉舉機|背|w|座椅調到肩關節對齊機器轉軸;手肘或上臂貼住墊子，繫好安全帶;起始角度調到肩膀不會痛的位置|用手肘往下壓，把握把帶到腹部前方;到底夾背停 1 秒;慢慢回到背部有伸展|用手掌硬拉變成練手;腰拱起離開椅背
+machine-shrug|機械聳肩|聳肩機|背|w|握把在身體兩側，手臂自然伸直;站直或坐直，核心收緊|肩膀直直往耳朵方向抬，停 1 秒;慢慢放到底|轉肩膀;彎手肘用手臂拉
+back-ext-machine|坐姿背部伸展|下背伸展機|背|w|腳踩穩，髖部坐到底;靠墊放在上背;重量從輕的開始|核心收緊，把靠墊往後推到身體直立或微微後仰;慢慢回來|用甩的;後仰過頭、腰有壓迫感還繼續
+torso-twist|坐姿轉體|坐姿轉體機|核心|w|坐直，大腿夾緊固定;起始角度先調小;重量選輕|用側腹帶動慢慢轉，停 1 秒;控制回到起點;做完一邊換邊|用甩的;起始角度開太大扭到腰;腰不舒服還硬轉
+pendulum-squat|鐘擺深蹲|鐘擺深蹲機|腿臀|w|肩膀頂好肩墊，背和臀貼緊靠背;腳與肩同寬;先用空機熟悉軌跡|解開安全鎖後慢慢蹲到大腿約平行或更低;整個腳掌踩穩推起|膝蓋內夾;底部放鬆彈起來;離開前忘了扣回安全鎖
+tri-ext-machine|機械三頭伸展|三頭伸展機|手臂|w|上臂平貼靠墊;手肘對齊機器轉軸|只動手肘，伸直停 1 秒;慢慢回到約 90 度或更彎一點|手肘離開靠墊;猛然打直
+grip-machine|握力訓練|握力訓練機|手臂|w|握把放在手掌中間;前臂放鬆、手腕打直|握到底停 1 秒;慢慢張開|手腕彎曲借力;放開太快
+tibialis|勾腳尖（脛前肌）|脛前肌訓練機|腿臀|w|腳跟踩穩當支點，腳背勾住墊子;重量選輕|腳尖往小腿方向勾到最高，停 1 秒;慢慢放下|用膝蓋或髖部帶;放下太快
+neck-machine|頸部訓練|頸部訓練機|肩|w|從最輕的重量開始;坐直，肩膀放鬆;墊子貼住頭部，不要壓在臉或脖子上|小幅度、慢速推;控制回到中間|快速甩頭;頭暈、手麻或疼痛還繼續
+reverse-hyper|反向挺身|反向挺身機|腿臀|w|趴在墊子上，髖部在墊子邊緣;雙手抓緊握把，腳踝套好綁帶|用臀部把腿往後抬到與身體成一直線;慢慢放下|抬過頭讓腰往後折;靠擺盪的力量甩
+nordic-curl|北歐腿後彎舉|北歐腿彎舉架|腿臀|bw|腳踝固定牢，膝蓋下墊軟墊;身體從膝蓋到肩膀一直線|慢慢往前倒，用大腿後側撐住;撐不住就用手接地，再推回來|屁股往後翹;第一次就做很多下
+sissy-squat|西斯深蹲|西斯深蹲架|腿臀|bw|腳踝和小腿固定在靠墊;先扶著東西練|往後坐，膝蓋彎到大腿前側有伸展;用股四頭把身體帶回來|膝蓋痛還往下蹲;往後掉得太快
+trx-row|懸吊划船|懸吊訓練帶|背|bw|確認扣環和固定點牢固;身體越平越難，腳往後站就比較簡單|身體保持一直線，手肘往後拉到胸口靠近握把;慢慢伸直|屁股往下掉;聳肩
+battle-rope|戰繩|戰繩|全身|time|膝蓋微彎，核心收緊;繩子留一點鬆度|雙手交替或同時上下甩，讓波浪傳到底;保持正常呼吸|圓背;只用手腕甩
+sled-push|推雪橇|雪橇|全身|w|先確認前方淨空;手臂撐住，身體前傾、背打直;重量記外加的槓片|小步用力往前踩;次數欄記趟數|圓背;起步太急腳滑
+ab-wheel|健腹輪|健腹輪|核心|bw|跪在墊子上，手在肩膀正下方;先收緊腹部和臀部|慢慢往前滾，到腰快塌下去之前就停;用腹部拉回來|腰塌下去;一開始就滾到底
+ball-leg-curl|抗力球腿後彎舉|瑜珈球|腿臀|bw|躺平，腳跟放在球上;手放兩側地面保持穩定|先抬起臀部，再用腳跟把球往臀部勾;慢慢伸直|臀部掉下來;球往旁邊滑還硬做
+band-pull-apart|彈力帶拉開|彈力帶|肩|bw|雙手與肩同寬抓住彈力帶，手臂在胸前打直;先檢查帶子有沒有裂痕|往兩側拉開到帶子靠近胸口;慢慢回來|聳肩;腰往後拱
+jump-rope|跳繩|跳繩|有氧|cardio|踩住繩子中間，握把約到腋下高度;穿有緩震的鞋|用手腕轉繩，前腳掌輕輕落地，跳低一點|跳太高;膝蓋打直落地
+arm-bike|手搖車|手搖車|有氧|cardio|轉軸調到約肩膀高度;坐直，手肘在最遠處仍微彎|穩定節奏往前搖，中途可以換成往後搖|聳肩;身體左右晃
 `;
 const EXERCISES = RAW.trim().split('\n').map(l => {
   const [id, name, eq, part, type, prep, move, avoid] = l.split('|');
@@ -187,7 +209,7 @@ decline-press: 握法=橫握/直握; 單雙邊=雙手/單手
 pec-fly: 單雙邊=雙手/單手
 rear-fly: 握法=橫握/直握; 單雙邊=雙手/單手
 cable-fly: 軌跡=高往低/水平/低往高; 單雙邊=雙手/單手
-bb-bench: 握距=寬握/標準握距/窄握
+bb-bench: 角度=上斜/下斜; 握距=寬握/標準握距/窄握
 swiss-bench: 握距=寬握/中握/窄握
 db-incline: 握法=橫握/對握; 椅背=15 度/30 度/45 度
 smith-bench: 角度=平板/上斜/下斜; 握距=寬握/標準握距/窄握
@@ -234,11 +256,19 @@ goblet: 站距=寬站/中等站距/窄站
 kb-swing: 單雙邊=雙手/單手
 decline-situp: 做法=正面捲腹/轉體
 hanging-raise: 做法=屈膝/直腿
+neck-machine: 方向=往前/往後/往左/往右
+sled-push: 方向=推/拉
+ab-wheel: 姿勢=跪姿/站姿
+tibialis: 單雙邊=雙腳/單腳
+ball-leg-curl: 單雙邊=雙腳/單腳
+trx-row: 握法=對握/正手/反手
 `.trim().split('\n').map(l => { const i = l.indexOf(':'); return [l.slice(0, i), l.slice(i + 1).split(';').map(g => { const [n, o] = g.trim().split('='); return [n, o.split('/')]; })]; }));
 // 容易搞混的說法
 const OPT_HELP = { 正手: '掌心朝前或朝下', 反手: '掌心朝自己或朝上', 對握: '兩手掌心相對', 橫握: '握把橫向，掌心朝前或朝下', 直握: '握把直向，兩手掌心相對', 錘式: '掌心相對，像握錘子', 旋轉: '往上時把掌心轉朝上', 正反握: '一手正手、一手反手' };
 // 同一個動作也會出現在這些部位的篩選裡
-const ALSO = { 'rear-fly': ['胸', '背'], 'cable-rear-fly': ['背'], 'db-rear-fly': ['背'], 'face-pull': ['背'], 'assist-dip': ['手臂'], dip: ['手臂'], 'back-ext': ['腿臀'], 'bb-deadlift': ['背'], 'deadlift-machine': ['背'], 'hex-deadlift': ['背'], ghd: ['背'], 'bb-shrug': ['肩'], 'db-shrug': ['肩'], pushup: ['手臂'] };
+const ALSO = { 'rear-fly': ['胸', '背'], 'cable-rear-fly': ['背'], 'db-rear-fly': ['背'], 'face-pull': ['背'], 'assist-dip': ['手臂'], dip: ['手臂'], 'back-ext': ['腿臀'], 'bb-deadlift': ['背'], 'deadlift-machine': ['背'], 'hex-deadlift': ['背'], ghd: ['背'], 'back-ext-machine': ['腿臀'], 'reverse-hyper': ['背'], 'neck-machine': ['背'], 'machine-shrug': ['肩'], 'battle-rope': ['有氧'], 'sled-push': ['腿臀', '有氧'], 'band-pull-apart': ['背'], 'bb-shrug': ['肩'], 'db-shrug': ['肩'], pushup: ['手臂'] };
+// 第一次記錄時預設的重量，沒列到的用 20 kg
+const START = { 'neck-machine': 5, tibialis: 5, 'torso-twist': 10, 'grip-machine': 10 };
 // 搜尋用的別名
-const ALIAS = { 'rear-fly': '反向蝴蝶機 反坐 反蝴蝶機 反夾胸 蝴蝶機反做 後三角 reverse pec deck rear delt fly', 'pec-fly': '夾胸 蝴蝶機正做 pec deck fly', 'lat-pulldown': '下拉機 高位下拉 寬握下拉 lat pulldown', 'seated-row': '低位划船 seated row', 'chest-press': '平胸 推胸 臥推機 chest press', 'incline-press': '上斜胸推 incline press', 'decline-press': '下斜胸推 decline press', 'shoulder-press': '肩推機 推肩 shoulder press', 'lateral-machine': '側平舉機 lateral raise', 'triceps-pushdown': '三頭機 蝴蝶袖 掰掰肉 triceps', 'cable-pushdown': '繩索下壓 蝴蝶袖 掰掰肉 pushdown', 'cable-overhead-tri': '蝴蝶袖 掰掰肉', 'biceps-machine': '二頭機 牧師椅 biceps curl', 'cable-fly': '繩索夾胸 龍門架 cable crossover fly', 'cable-row': '繩索划船 坐姿划船 cable row', 'face-pull': '面拉 face pull', 'cable-lateral': '繩索側平舉', 'cable-curl': '繩索彎舉', 'straight-pulldown': '直臂下壓', 'leg-press': '腿推舉 蹬腿 leg press', 'leg-ext': '腿伸展 股四頭 leg extension', 'leg-curl': '腿彎舉 腿後勾 後腿勾 勾腿 leg curl', 'hip-abd': '外展 內外展 內收外展 大腿外側 屁股 臀中肌 abductor', 'hip-add': '內收 內外展 內收外展 夾腿 大腿內側 adductor', 'hip-thrust': '臀橋 屁股 翹臀 hip thrust', kickback: '屁股 翹臀 後踢', 'bb-hip-thrust': '屁股 翹臀', 'cable-kickback': '屁股 翹臀', 'crunch-machine': '腹肌 肚子 核心 仰臥起坐', crunch: '腹肌 肚子 仰臥起坐', 'decline-situp': '腹肌 肚子 仰臥起坐', 'cable-crunch': '腹肌 肚子', 'leg-raise': '腹肌 肚子 下腹', 'hanging-raise': '腹肌 肚子 下腹', climber: '爬樓梯', 'bb-bench': '臥推 bench press', 'bb-squat': '深蹲 squat', 'bb-deadlift': '硬舉 rdl deadlift', pullup: '單槓 pull up chin up', 'assist-pullup': '輔助單槓 pull up', 'back-ext': '背伸展 山羊挺身 back extension', calf: '小腿 站姿提踵 坐姿提踵 calf raise', plank: '棒式 腹肌 肚子 plank', 'side-plank': '側棒式', 'db-split': 'bulgarian split squat', 'db-curl': '錘式彎舉 hammer curl', dip: '臂屈伸 雙槓 dips', pushup: 'push up 俯臥撐', deadbug: 'dead bug', farmer: 'farmer walk', stair: '爬樓梯 樓梯機 stairmaster 登階機', elliptical: '橢圓機', bike: '腳踏車' };
-if (typeof module !== 'undefined') module.exports = { GYM, PARTS, EXERCISES, OPTS, OPT_HELP, ALSO, ALIAS };
+const ALIAS = { 'rear-fly': '反向蝴蝶機 反坐 反蝴蝶機 反夾胸 蝴蝶機反做 後三角 reverse pec deck rear delt fly', 'pec-fly': '夾胸 蝴蝶機正做 pec deck fly 上斜飛鳥機 坐姿飛鳥機', 'lat-pulldown': '下拉機 高位下拉 寬握下拉 lat pulldown 分動式下拉 肩推下拉兩用機', 'seated-row': '低位划船 seated row 低拉背部 低位背部划船 分動式划船 dy row low row', 'chest-press': '平胸 推胸 臥推機 chest press 分動式胸推 水平胸推 寬距胸推 iso lateral', 'incline-press': '上斜胸推 incline press 超上斜胸推', 'decline-press': '下斜胸推 decline press', 'shoulder-press': '肩推機 推肩 shoulder press 分動式肩推 肩推下拉兩用機', 'lateral-machine': '側平舉機 lateral raise', 'triceps-pushdown': '三頭機 蝴蝶袖 掰掰肉 triceps 坐姿撐體機 雙槓機 dip machine', 'cable-pushdown': '繩索下壓 蝴蝶袖 掰掰肉 pushdown', 'cable-overhead-tri': '蝴蝶袖 掰掰肉', 'biceps-machine': '二頭機 牧師椅 biceps curl 分動式二頭', 'cable-fly': '繩索夾胸 龍門架 cable crossover fly', 'cable-row': '繩索划船 坐姿划船 cable row', 'face-pull': '面拉 face pull', 'cable-lateral': '繩索側平舉', 'cable-curl': '繩索彎舉', 'straight-pulldown': '直臂下壓', 'leg-press': '腿推舉 蹬腿 leg press 45 度腿推 坐姿蹬腿 倒蹬 立式腿推', 'leg-ext': '腿伸展 股四頭 leg extension', 'leg-curl': '腿彎舉 腿後勾 後腿勾 勾腿 leg curl 跪姿腿彎舉', 'hip-abd': '外展 內外展 內收外展 大腿外側 屁股 臀中肌 abductor', 'hip-add': '內收 內外展 內收外展 夾腿 大腿內側 adductor', 'hip-thrust': '臀橋 屁股 翹臀 hip thrust 臀舉機', kickback: '屁股 翹臀 後踢 多功能髖部訓練機 臀腿訓練機 multi hip glute', 'bb-hip-thrust': '屁股 翹臀', 'cable-kickback': '屁股 翹臀', 'crunch-machine': '腹肌 肚子 核心 仰臥起坐', crunch: '腹肌 肚子 仰臥起坐', 'decline-situp': '腹肌 肚子 仰臥起坐', 'cable-crunch': '腹肌 肚子', 'leg-raise': '腹肌 肚子 下腹', 'hanging-raise': '腹肌 肚子 下腹 抬腿架 羅馬椅抬腿 captain chair 抬膝', climber: '爬樓梯 雅各天梯 jacobs ladder versaclimber', 'bb-bench': '臥推 bench press 上斜槓鈴臥推 下斜槓鈴臥推', 'bb-squat': '深蹲 squat', 'bb-deadlift': '硬舉 rdl deadlift', pullup: '單槓 pull up chin up', 'assist-pullup': '輔助單槓 pull up', 'back-ext': '背伸展 山羊挺身 back extension', calf: '小腿 站姿提踵 坐姿提踵 calf raise', plank: '棒式 腹肌 肚子 plank', 'side-plank': '側棒式', 'db-split': 'bulgarian split squat', 'db-curl': '錘式彎舉 hammer curl', dip: '臂屈伸 雙槓 dips', pushup: 'push up 俯臥撐', deadbug: 'dead bug', farmer: 'farmer walk', stair: '爬樓梯 樓梯機 stairmaster 登階機', elliptical: '橢圓機 登山機 arc trainer', bike: '腳踏車 直立式 靠背式 臥式健身車 recumbent', 'high-row': '高拉背部訓練機 高拉機 high row', 'hack-squat': 'V 型深蹲 v squat hack squat', 'treadmill': '無動力跑步機 弧形跑步機', 'machine-pullover': '過頂拉舉 背部過頂舉 pullover', 'machine-shrug': '斜方肌 shrug', 'back-ext-machine': '下背機 背部伸張 背伸展 lower back', 'torso-twist': '側腹 腹斜肌 轉腰 人魚線 torso rotation twister', 'pendulum-squat': 'pendulum squat', 'tri-ext-machine': '三頭機 蝴蝶袖 掰掰肉 triceps extension', 'grip-machine': '前臂 握力器 gripper', 'tibialis': '小腿前側 tibialis raise', 'neck-machine': '脖子 neck', 'reverse-hyper': '反向背伸展 屁股 reverse hyperextension', 'nordic-curl': '諾迪克 北歐挺 腿後 nordic curl', 'sissy-squat': '股四頭 sissy squat', 'trx-row': 'trx 反式划船 懸吊', 'battle-rope': '甩繩 battle rope', 'sled-push': '推車 拉雪橇 sled prowler', 'ab-wheel': '腹肌 滾輪 ab wheel rollout', 'ball-leg-curl': '瑜珈球 瑜伽球 腿後', 'band-pull-apart': '後三角 band pull apart', 'jump-rope': 'jump rope', 'arm-bike': '上肢 手搖腳踏車 arm ergometer ube' };
+if (typeof module !== 'undefined') module.exports = { GYM, PARTS, EXERCISES, OPTS, OPT_HELP, ALSO, ALIAS, START };

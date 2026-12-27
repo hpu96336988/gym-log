@@ -165,7 +165,7 @@ function draftFor(it) {
   }
   // 今天已經改過重量就沿用今天的，否則照上次同一組
   const mine = g.at(-1)?.[0], same = last[g.length - 1]?.[0], base = mine && (!same || mine.w !== same.w) ? mine : last[g.length]?.[0] || mine || last.at(-1)?.[0];
-  return S.draft[k] = base ? use(base) : { w: { w: 20, assist: 40, bw: 0, cardio: 0, time: 0 }[e.type], r: { cardio: 20, time: 30 }[e.type] || 10 };
+  return S.draft[k] = base ? use(base) : { w: START[e.id] ?? { w: 20, assist: 40, bw: 0, cardio: 0, time: 0 }[e.type], r: { cardio: 20, time: 30 }[e.type] || 10 };
 }
 const xBtn = (it, e) => `<button class="xbtn" data-del-ex="${esc(it.id)}" aria-label="刪除 ${esc(e.name)}">${ICON.x}</button>`;
 function exCard(it) {
@@ -364,7 +364,7 @@ function exList(mode) {
   const recent = {}; dates().forEach(d => wo(d).items.forEach(i => i.sets.length && (recent[i.ex] = d)));
   const q = S.q.trim().toLowerCase();
   const hit = allEx().filter(e => (S.part === '全部' || e.part === S.part || ALSO[e.id]?.includes(S.part)) && q.split(/\s+/).every(w => (e.name + e.eq.join() + e.part + ' ' + (ALIAS[e.id] || '')).toLowerCase().includes(w)));
-  const fixed = new Set(GYM.equipment.固定式), rank = e => S.part !== '全部' && e.part !== S.part ? 3 : recent[e.id] ? 0 : e.eq.some(x => fixed.has(x)) ? 1 : 2;
+  const fixed = new Set(GYM.equipment.固定式), other = new Set(GYM.other), rank = e => S.part !== '全部' && e.part !== S.part ? 3 : recent[e.id] ? 0 : e.eq.some(x => fixed.has(x)) ? 1 : e.eq.length && e.eq.every(x => other.has(x)) ? 2.5 : 2;
   hit.sort((a, b) => rank(a) - rank(b) || (recent[b.id] || '').localeCompare(recent[a.id] || '') || PARTS.indexOf(a.part) - PARTS.indexOf(b.part));
   return hit.map(e => `<div class="listrow" style="padding:0"><button class="grow" style="text-align:left;padding:10px 0" data-${mode}="${esc(e.id)}"><b>${esc(e.name)}</b><br><span class="mute">${esc(e.part)}，${esc(e.eq.join('、') || '自訂動作')}</span></button>
     ${mode === 'choose' ? `<button class="text" style="margin:0" data-info="${esc(e.id)}">要領</button>` : `<span class="mute">${recent[e.id] ? md(recent[e.id]) : ''}</span>`}</div>`).join('')
@@ -400,7 +400,7 @@ function customForm(done) {
 function viewGym() {
   return `<div class="head"><div><h1>器械與要領</h1></div></div><div class="card">${filters()}<div id="exl">${exList('info')}</div>
     <button class="btn ghost wide" data-custom style="margin-top:14px">新增自訂動作</button></div>
-    <p class="mute" style="padding:0 4px">清單裡沒有的器械可以自己新增。要領是一般原則，不舒服就停，或請現場人員協助。</p>`;
+    <p class="mute" style="padding:0 4px">有些是常見機型，場館不一定有。清單裡沒有的可以自己新增。要領是一般原則，不舒服就停，或請現場人員協助。</p>`;
 }
 function info(id) {
   const e = ex(id), p = pref(id), rec = record(id), h = hist(id);
